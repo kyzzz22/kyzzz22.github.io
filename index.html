@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="ky — amor fati. Master's student at Shibaura Institute of Technology researching semantic evaluation of emotion, physiological signals, and research data platforms.">
+  <meta name="theme-color" content="#040a14">
+  <title>ky — amor fati</title>
+
+  <!-- Optional Google Fonts (non-blocking, works cleanly offline via file://) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&family=Space+Grotesk:wght@500;600;700&display=swap"
+    media="print"
+    onload="this.media='all'"
+  >
+  <noscript>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&family=Space+Grotesk:wght@500;600;700&display=swap"
+    >
+  </noscript>
+
+  <link rel="stylesheet" href="style.css">
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <!-- Ambient interactive particle field & cursor glow -->
+  <canvas id="bg-particles" aria-hidden="true"></canvas>
+  <div id="cursor-glow" aria-hidden="true"></div>
+  <div class="bg-grid-overlay" aria-hidden="true"></div>
+
+  <!-- Navigation -->
+  <header class="site-header" id="site-header">
+    <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+    <div class="container nav-inner">
+      <a href="#hero" class="brand" aria-label="ky home">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span class="brand-name">ky</span>
+        <span class="brand-sep" aria-hidden="true">/</span>
+        <span class="brand-tag">amor fati</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#about" class="nav-link" data-section="about">About</a>
+        <a href="#projects" class="nav-link" data-section="projects">Projects</a>
+        <a href="#lab" class="nav-link" data-section="lab">Interactive Lab</a>
+        <a
+          href="https://github.com/kyzzz22"
+          class="nav-github"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="GitHub profile kyzzz22"
+        >
+          <svg class="icon-gh" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="currentColor" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/>
+          </svg>
+          <span>kyzzz22</span>
+        </a>
+      </nav>
+
+      <button
+        type="button"
+        class="nav-toggle"
+        id="nav-toggle"
+        aria-label="Toggle navigation menu"
+        aria-expanded="false"
+        aria-controls="mobile-nav"
+      >
+        <span></span>
+        <span></span>
+        <span></span>
+      </button>
+    </div>
+
+    <div class="mobile-nav" id="mobile-nav" hidden>
+      <a href="#about" class="mobile-nav-link">About</a>
+      <a href="#projects" class="mobile-nav-link">Projects</a>
+      <a href="#lab" class="mobile-nav-link">Interactive Lab</a>
+      <a
+        href="https://github.com/kyzzz22"
+        class="mobile-nav-link mobile-nav-gh"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        GitHub · kyzzz22 ↗
+      </a>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <!-- Hero Section -->
+    <section id="hero" class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="eyebrow reveal">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>Shibaura Institute of Technology · MSc Year 1 · Japan</span>
+          </div>
+
+          <div class="hero-heading-group reveal">
+            <h1 class="hero-title">ky</h1>
+            <p class="hero-tagline">amor fati</p>
+          </div>
+
+          <div class="hero-typing-wrap reveal" aria-live="polite">
+            <span class="prompt-prefix" aria-hidden="true">&gt;</span>
+            <span id="typing-text" class="typing-text">semantic evaluation of emotion &amp; physiological signals</span>
+            <span class="typing-cursor" aria-hidden="true"></span>
+          </div>
+
+          <p class="hero-summary reveal">
+            Exploring how subjective emotional experience aligns with physiological dynamics —
+            from <strong>Valence–Arousal–Dominance (VAD)</strong> semantics and
+            <strong>HR/SCL recovery trajectories</strong> to <strong>EEG hyperscanning</strong> —
+            and building end-to-end research data tools to support empirical workflows.
+          </p>
+
+          <div class="hero-actions reveal">
+            <a href="#lab" class="btn btn-primary">
+              <span>Explore Interactive Lab</span>
+              <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M4.5 10h11m0 0-4-4m4 4-4 4" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </a>
+            <a href="#projects" class="btn btn-secondary">
+              <span>View Projects</span>
+            </a>
+            <a
+              href="https://github.com/kyzzz22"
+              class="btn btn-ghost"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span>GitHub</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- Subtle telemetry card reinforcing research domain -->
+        <aside class="hero-telemetry reveal" aria-label="Research domain overview">
+          <div class="telemetry-card glass-panel">
+            <div class="telemetry-header">
+              <div class="telemetry-dots" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+              <span class="telemetry-title">signal.scope // live preview</span>
+              <span class="telemetry-status">ONLINE</span>
+            </div>
+
+            <div class="telemetry-wave-box">
+              <canvas id="hero-wave-canvas" aria-hidden="true"></canvas>
+              <div class="telemetry-wave-labels" aria-hidden="true">
+                <span>CH1 · HR</span>
+                <span>CH2 · SCL</span>
+                <span>SYNC · EEG</span>
+              </div>
+            </div>
+
+            <div class="telemetry-metrics">
+              <div class="telemetry-metric">
+                <span class="metric-k">MODEL</span>
+                <span class="metric-v">VAD ∈ [-1, 1]³</span>
+              </div>
+              <div class="telemetry-metric">
+                <span class="metric-k">DYNAMICS</span>
+                <span class="metric-v">t₉₀ = τ·ln(10)</span>
+              </div>
+              <div class="telemetry-metric">
+                <span class="metric-k">STACK</span>
+                <span class="metric-v">Design → Viz</span>
+              </div>
+            </div>
+
+            <div class="telemetry-footer">
+              <span class="field-hint">Field: hover to repel · hold click to attract</span>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <a href="#about" class="scroll-cue" aria-label="Scroll to About section">
+        <span class="scroll-cue-line" aria-hidden="true"></span>
+        <span class="scroll-cue-text">scroll</span>
+      </a>
+    </section>
+
+    <!-- About Section -->
+    <section id="about" class="section">
+      <div class="container">
+        <header class="section-header reveal">
+          <span class="section-index">01 // ABOUT</span>
+          <h2 class="section-title">Research &amp; Engineering Focus</h2>
+          <p class="section-lead">
+            Bridging affective psychology, biosignal measurement, and reproducible software infrastructure.
+          </p>
+        </header>
+
+        <div class="about-grid">
+          <article class="about-card glass-panel reveal">
+            <div class="about-card-top">
+              <div class="card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="M12 3L2 8l10 5 10-5-10-5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                  <path d="M6 10.5v5.5c0 1.66 2.69 3 6 3s6-1.34 6-3v-5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <span class="card-badge">MSc · Year 1</span>
+            </div>
+            <h3>Shibaura Institute of Technology</h3>
+            <p>
+              First-year Master's student at Shibaura Institute of Technology, Japan.
+              Focused on empirical study design and quantitative modeling of human affective states.
+            </p>
+          </article>
+
+          <article class="about-card glass-panel reveal">
+            <div class="about-card-top">
+              <div class="card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="M3 12h3.5l2.2-6 3.6 12 2.4-7.5L16.8 12H21" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+              <span class="card-badge">Affect × Biosignals</span>
+            </div>
+            <h3>Emotion &amp; Physiology Research</h3>
+            <p>
+              Investigating semantic evaluation of emotion alongside subjective experience and physiological signals:
+              <strong>VAD</strong> representations, <strong>HR/SCL recovery trajectories</strong>, and <strong>EEG hyperscanning</strong>.
+            </p>
+          </article>
+
+          <article class="about-card glass-panel reveal">
+            <div class="about-card-top">
+              <div class="card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <rect x="3" y="4" width="18" height="5" rx="1.5" stroke="currentColor" stroke-width="1.6"/>
+                  <rect x="3" y="15" width="7" height="5" rx="1.5" stroke="currentColor" stroke-width="1.6"/>
+                  <rect x="14" y="15" width="7" height="5" rx="1.5" stroke="currentColor" stroke-width="1.6"/>
+                  <path d="M12 9v3m0 0H6.5v3m5.5-3h5.5v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+              <span class="card-badge">End-to-End</span>
+            </div>
+            <h3>Research Data Platforms</h3>
+            <p>
+              Designing and building reliable research data tooling across the complete experimental lifecycle:
+            </p>
+            <ol class="pipeline-list" aria-label="Research data pipeline stages">
+              <li><span>Design</span></li>
+              <li><span>Collection</span></li>
+              <li><span>Storage</span></li>
+              <li><span>Analysis</span></li>
+              <li><span>Visualization</span></li>
+            </ol>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Projects Section -->
+    <section id="projects" class="section">
+      <div class="container">
+        <header class="section-header reveal">
+          <span class="section-index">02 // PROJECTS</span>
+          <h2 class="section-title">Selected Open-Source Work</h2>
+          <p class="section-lead">
+            Systems for physiological data management, local-first experimentation, image tooling, and visual accessibility.
+          </p>
+        </header>
+
+        <div class="projects-grid">
+          <!-- Project 1 -->
+          <a
+            href="https://github.com/kyzzz22/physioflow-biodb-platform"
+            class="project-card glass-panel tilt-card reveal"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <div class="tilt-sheen" aria-hidden="true"></div>
+            <div class="project-top">
+              <div class="project-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <ellipse cx="12" cy="6" rx="8" ry="3" stroke="currentColor" stroke-width="1.6"/>
+                  <path d="M4 6v6c0 1.66 3.58 3 8 3s8-1.34 8-3V6" stroke="currentColor" stroke-width="1.6"/>
+                  <path d="M4 12v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6" stroke="currentColor" stroke-width="1.6"/>
+                </svg>
+              </div>
+              <span class="project-arrow" aria-hidden="true">↗</span>
+            </div>
+            <h3 class="project-name">physioflow-biodb-platform</h3>
+            <p class="project-desc">
+              Research data platform uniting <strong>VictoriaMetrics</strong>, <strong>MongoDB</strong>, and
+              <strong>PostgreSQL</strong> behind a unified LAN web UI for high-frequency biosignals, experiment metadata, and structured datasets.
+            </p>
+            <div class="project-tags">
+              <span>VictoriaMetrics</span>
+              <span>MongoDB</span>
+              <span>PostgreSQL</span>
+              <span>LAN Web UI</span>
+            </div>
+            <span class="project-repo-url">github.com/kyzzz22/physioflow-biodb-platform</span>
+          </a>
+
+          <!-- Project 2 -->
+          <a
+            href="https://github.com/kyzzz22/physioflow-app"
+            class="project-card glass-panel tilt-card reveal"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <div class="tilt-sheen" aria-hidden="true"></div>
+            <div class="project-top">
+              <div class="project-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <rect x="3" y="4" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.6"/>
+                  <rect x="15" y="4" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.6"/>
+                  <rect x="9" y="14" width="6" height="6" rx="1.5" stroke="currentColor" stroke-width="1.6"/>
+                  <path d="M9 7h6M6 10v2.5A1.5 1.5 0 0 0 7.5 14H9m9-4v2.5a1.5 1.5 0 0 1-1.5 1.5H15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <span class="project-arrow" aria-hidden="true">↗</span>
+            </div>
+            <h3 class="project-name">physioflow-app</h3>
+            <p class="project-desc">
+              Local-first visual experiment workflow system built for behavioral &amp; physiological research —
+              authoring, orchestrating, and inspecting structured multi-stage protocols with full offline reliability.
+            </p>
+            <div class="project-tags">
+              <span>Local-First</span>
+              <span>Visual Workflow</span>
+              <span>Behavioral</span>
+              <span>Physiology</span>
+            </div>
+            <span class="project-repo-url">github.com/kyzzz22/physioflow-app</span>
+          </a>
+
+          <!-- Project 3 -->
+          <a
+            href="https://github.com/kyzzz22/printmaking-helper"
+            class="project-card glass-panel tilt-card reveal"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <div class="tilt-sheen" aria-hidden="true"></div>
+            <div class="project-top">
+              <div class="project-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="M12 3 3 8l9 5 9-5-9-5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                  <path d="M3 12.5 12 17.5l9-5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M3 17 12 22l9-5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+              <span class="project-arrow" aria-hidden="true">↗</span>
+            </div>
+            <h3 class="project-name">printmaking-helper</h3>
+            <p class="project-desc">
+              Photo-to-woodcut studio supporting independent black and color plates,
+              automatic person color protection, and interactive manual region editing for clean layer separation.
+            </p>
+            <div class="project-tags">
+              <span>Photo-to-Woodcut</span>
+              <span>Color Plates</span>
+              <span>Auto Protection</span>
+              <span>Region Editing</span>
+            </div>
+            <span class="project-repo-url">github.com/kyzzz22/printmaking-helper</span>
+          </a>
+
+          <!-- Project 4 -->
+          <a
+            href="https://github.com/kyzzz22/ColorSight-Corrector"
+            class="project-card glass-panel tilt-card reveal"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <div class="tilt-sheen" aria-hidden="true"></div>
+            <div class="project-top">
+              <div class="project-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                  <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.6"/>
+                </svg>
+              </div>
+              <span class="project-arrow" aria-hidden="true">↗</span>
+            </div>
+            <h3 class="project-name">ColorSight-Corrector</h3>
+            <p class="project-desc">
+              Chrome extension for color vision deficiency applying real-time CSS color-matrix filters
+              across web pages with smoothly adjustable correction intensity.
+            </p>
+            <div class="project-tags">
+              <span>Chrome Extension</span>
+              <span>CSS Color Matrix</span>
+              <span>Real-Time Filter</span>
+              <span>Accessibility</span>
+            </div>
+            <span class="project-repo-url">github.com/kyzzz22/ColorSight-Corrector</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Demos Section -->
+    <section id="lab" class="section">
+      <div class="container">
+        <header class="section-header reveal">
+          <span class="section-index">03 // INTERACTIVE LAB</span>
+          <h2 class="section-title">Affective &amp; Physiological Models</h2>
+          <p class="section-lead">
+            Two live browser experiments illustrating dimensional emotion semantics and post-stimulus autonomic recovery.
+          </p>
+        </header>
+
+        <div class="demos-stack">
+          <!-- Demo 1: Emotion in VAD Space -->
+          <article class="demo-module glass-panel reveal" aria-labelledby="vad-demo-title">
+            <div class="demo-header">
+              <div>
+                <span class="demo-kicker">DEMO 01 · DIMENSIONAL AFFECT</span>
+                <h3 id="vad-demo-title" class="demo-title">Emotion in VAD Space</h3>
+              </div>
+              <p class="demo-subtitle">
+                Drag the point across Valence × Arousal, and slide Dominance to adjust point size, brightness, and 3D semantic proximity.
+              </p>
+            </div>
+
+            <div class="demo-body demo-body-vad">
+              <div class="canvas-stage vad-stage">
+                <canvas
+                  id="vad-canvas"
+                  tabindex="0"
+                  role="application"
+                  aria-label="Interactive 2D Valence by Arousal emotion space. Drag with pointer or use arrow keys to move the point."
+                ></canvas>
+                <div class="canvas-hint">Drag point · Click any word · Arrow keys supported</div>
+              </div>
+
+              <div class="demo-controls">
+                <div class="readout-hero">
+                  <div class="readout-label-row">
+                    <span class="readout-kicker">NEAREST EMOTION</span>
+                    <span class="readout-dist" id="vad-nearest-dist">d = 0.00</span>
+                  </div>
+                  <div class="readout-primary" id="vad-nearest-word">joy</div>
+                  <div class="vad-coords" aria-label="Current VAD coordinates">
+                    <span class="coord-chip">V <strong id="vad-val-v">+0.65</strong></span>
+                    <span class="coord-chip">A <strong id="vad-val-a">+0.45</strong></span>
+                    <span class="coord-chip">D <strong id="vad-val-d">+0.50</strong></span>
+                  </div>
+                </div>
+
+                <div class="slider-group">
+                  <div class="slider-header">
+                    <label for="vad-dominance">Dominance (D)</label>
+                    <output for="vad-dominance" id="vad-dom-output">+0.50</output>
+                  </div>
+                  <input
+                    type="range"
+                    id="vad-dominance"
+                    min="-1"
+                    max="1"
+                    step="0.01"
+                    value="0.50"
+                  >
+                  <div class="slider-scale">
+                    <span>-1.0 Submissive (small, dim)</span>
+                    <span>+1.0 Dominant (large, bright)</span>
+                  </div>
+                </div>
+
+                <div class="preset-row" aria-label="Emotion presets">
+                  <button type="button" class="preset-btn" data-emotion="joy">joy</button>
+                  <button type="button" class="preset-btn" data-emotion="calm">calm</button>
+                  <button type="button" class="preset-btn" data-emotion="anger">anger</button>
+                  <button type="button" class="preset-btn" data-emotion="fear">fear</button>
+                  <button type="button" class="preset-btn" data-emotion="sadness">sadness</button>
+                  <button type="button" class="preset-btn" data-emotion="relief">relief</button>
+                </div>
+
+                <div class="neighbors-panel">
+                  <div class="neighbors-title">Closest Semantic Anchors (3D Euclidean)</div>
+                  <ul class="neighbors-list" id="vad-neighbors-list"></ul>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Demo 2: Simulated HR / SCL Recovery Curve -->
+          <article class="demo-module glass-panel reveal" aria-labelledby="recovery-demo-title">
+            <div class="demo-header">
+              <div>
+                <span class="demo-kicker">DEMO 02 · AUTONOMIC TRAJECTORY</span>
+                <h3 id="recovery-demo-title" class="demo-title">HR / SCL Post-Stimulus Recovery</h3>
+              </div>
+              <p class="demo-subtitle">
+                Exponential recovery <code class="inline-formula">y(t) = B + A·e<sup>−t/τ</sup></code> following a stimulus at <code class="inline-formula">t = 0</code>.
+              </p>
+            </div>
+
+            <div class="demo-body demo-body-recovery">
+              <div class="canvas-stage recovery-stage">
+                <canvas
+                  id="recovery-canvas"
+                  aria-label="Simulated physiological exponential recovery curve after a stimulus"
+                ></canvas>
+                <div class="canvas-hint">Hover along the curve to inspect instantaneous recovery</div>
+              </div>
+
+              <div class="demo-controls">
+                <div class="mode-switch" role="group" aria-label="Physiological signal type">
+                  <button type="button" class="mode-btn is-active" data-signal="hr" aria-pressed="true">
+                    HR (bpm)
+                  </button>
+                  <button type="button" class="mode-btn" data-signal="scl" aria-pressed="false">
+                    SCL (µS)
+                  </button>
+                </div>
+
+                <div class="readout-hero recovery-highlight">
+                  <div class="readout-label-row">
+                    <span class="readout-kicker">TIME TO 90% RECOVERY</span>
+                    <span class="readout-dist">within 10% of peak A</span>
+                  </div>
+                  <div class="readout-primary" id="rec-t90-value">18.42 s</div>
+                  <div class="formula-line" id="rec-formula-line">
+                    t₉₀ = τ · ln(10) = 8.0 × 2.3026
+                  </div>
+                </div>
+
+                <div class="sliders-stack">
+                  <div class="slider-group">
+                    <div class="slider-header">
+                      <label for="rec-baseline">Baseline (B)</label>
+                      <output for="rec-baseline" id="rec-baseline-out">68.0 bpm</output>
+                    </div>
+                    <input type="range" id="rec-baseline" min="50" max="100" step="0.5" value="68">
+                  </div>
+
+                  <div class="slider-group">
+                    <div class="slider-header">
+                      <label for="rec-amplitude">Peak Amplitude (A)</label>
+                      <output for="rec-amplitude" id="rec-amplitude-out">+22.0 bpm</output>
+                    </div>
+                    <input type="range" id="rec-amplitude" min="5" max="45" step="0.5" value="22">
+                  </div>
+
+                  <div class="slider-group">
+                    <div class="slider-header">
+                      <label for="rec-tau">Recovery Time Constant (τ)</label>
+                      <output for="rec-tau" id="rec-tau-out">8.0 s</output>
+                    </div>
+                    <input type="range" id="rec-tau" min="2" max="30" step="0.5" value="8">
+                  </div>
+                </div>
+
+                <div class="mini-stats">
+                  <div class="mini-stat">
+                    <span class="mini-stat-label">Peak (B + A)</span>
+                    <strong class="mini-stat-value" id="rec-peak-out">90.0 bpm</strong>
+                  </div>
+                  <div class="mini-stat">
+                    <span class="mini-stat-label">90% Target (B + 0.1A)</span>
+                    <strong class="mini-stat-value" id="rec-target-out">70.2 bpm</strong>
+                  </div>
+                  <div class="mini-stat">
+                    <span class="mini-stat-label">Half-life t₅₀ = τ·ln(2)</span>
+                    <strong class="mini-stat-value" id="rec-t50-out">5.55 s</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer: GitHub link only -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <a
+        href="https://github.com/kyzzz22"
+        class="footer-github-link"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <svg class="icon-gh" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="currentColor" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/>
+        </svg>
+        <span>github.com/kyzzz22</span>
+      </a>
+    </div>
+  </footer>
+</body>
+</html>
