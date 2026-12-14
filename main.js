@@ -2,6 +2,846 @@
   'use strict';
 
   /* ========================================================================
+     0. Pure Simulation Engine (Browser + Node testable)
+     Simulated clips x subjects dataset where each clip has a stimulus-driven
+     physiological pattern and the emotion label has ZERO true effect beyond
+     the clip. Trains an honest L2-regularized logistic regression classifier
+     and compares random trial splits (leaky) vs whole-clip-held-out splits.
+     ======================================================================== */
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function randn(rng) {
+    let u = 0;
+    let v = 0;
+    while (u === 0) u = rng();
+    while (v === 0) v = rng();
+    return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+  }
+
+  function shuffleArray(items, rng) {
+    const arr = items.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+    return arr;
+  }
+
+  function fitAndEvalLogistic(trainX, trainY, testX, testY, numFeatures) {
+    const nTr = trainX.length;
+    const nTe = testX.length;
+    if (!nTr || !nTe) {
+      return { accuracy: 0.5, predictions: [] };
+    }
+
+    // Standardize strictly using training-set statistics (zero preprocessing leakage)
+    const mean = new Float64Array(numFeatures);
+    const std = new Float64Array(numFeatures);
+
+    for (let i = 0; i < nTr; i++) {
+      const x = trainX[i];
+      for (let j = 0; j < numFeatures; j++) {
+        mean[j] += x[j];
+      }
+    }
+    for (let j = 0; j < numFeatures; j++) {
+      mean[j] /= nTr;
+    }
+
+    for (let i = 0; i < nTr; i++) {
+      const x = trainX[i];
+      for (let j = 0; j < numFeatures; j++) {
+        const diff = x[j] - mean[j];
+        std[j] += diff * diff;
+      }
+    }
+    for (let j = 0; j < numFeatures; j++) {
+      const s = Math.sqrt(std[j] / nTr);
+      std[j] = s > 1e-6 ? s : 1.0;
+    }
+
+    const normTrain = new Array(nTr);
+    for (let i = 0; i < nTr; i++) {
+      const src = trainX[i];
+      const dst = new Float64Array(numFeatures);
+      for (let j = 0; j < numFeatures; j++) {
+        dst[j] = (src[j] - mean[j]) / std[j];
+      }
+      normTrain[i] = dst;
+    }
+
+    // Batch gradient descent for L2-regularized logistic regression
+    const w = new Float64Array(numFeatures);
+    const grad = new Float64Array(numFeatures);
+    let b = 0;
+    const lr = 0.5;
+    const lambda = 0.1;
+    const steps = 45;
+
+    for (let step = 0; step < steps; step++) {
+      grad.fill(0);
+      let gb = 0;
+      for (let i = 0; i < nTr; i++) {
+        const x = normTrain[i];
+        let z = b;
+        for (let j = 0; j < numFeatures; j++) {
+          z += w[j] * x[j];
+        }
+        const zClamped = z < -30 ? -30 : z > 30 ? 30 : z;
+        const p = 1 / (1 + Math.exp(-zClamped));
+        const err = p - trainY[i];
+        gb += err;
+        for (let j = 0; j < numFeatures; j++) {
+          grad[j] += err * x[j];
+        }
+      }
+      b -= lr * (gb / nTr);
+      for (let j = 0; j < numFeatures; j++) {
+        w[j] -= lr * (grad[j] / nTr + lambda * w[j]);
+      }
+    }
+
+    // Evaluate on test set
+    let correct = 0;
+    const predictions = new Array(nTe);
+    for (let i = 0; i < nTe; i++) {
+      const x = testX[i];
+      let z = b;
+      for (let j = 0; j < numFeatures; j++) {
+        z += w[j] * ((x[j] - mean[j]) / std[j]);
+      }
+      const pred = z >= 0 ? 1 : 0;
+      predictions[i] = pred;
+      if (pred === testY[i]) correct++;
+    }
+
+    return {
+      accuracy: correct / nTe,
+      predictions: predictions
+    };
+  }
+
+  function runLeakageSimulation(options) {
+    const opts = options || {};
+    const rawClips = typeof opts.numClips === 'number' ? Math.round(opts.numClips) : 12;
+    const numClips = Math.max(4, rawClips % 2 === 0 ? rawClips : rawClips + 1);
+    const numSubjects = typeof opts.numSubjects === 'number' ? Math.max(4, Math.round(opts.numSubjects)) : 10;
+    const numFeatures = typeof opts.numFeatures === 'number' ? Math.max(4, Math.round(opts.numFeatures)) : 18;
+    const noiseLevel = typeof opts.noiseLevel === 'number' ? Math.max(0.05, opts.noiseLevel) : 0.8;
+    const numRuns = typeof opts.numRuns === 'number' ? Math.max(4, Math.round(opts.numRuns)) : 20;
+    const seed = typeof opts.seed === 'number' ? opts.seed : 101;
+
+    const rng = mulberry32(seed);
+    const halfClips = numClips / 2;
+    const nFolds = Math.min(4, halfClips);
+
+    const leakyRuns = new Array(numRuns);
+    const heldOutRuns = new Array(numRuns);
+    let sampleGrid = null;
+
+    for (let r = 0; r < numRuns; r++) {
+      // Each clip gets an independent stimulus-driven physiological pattern.
+      // Crucially, the emotion label y_c has ZERO true effect on clipSig[c].
+      const clipSig = new Array(numClips);
+      for (let c = 0; c < numClips; c++) {
+        const vec = new Float64Array(numFeatures);
+        for (let j = 0; j < numFeatures; j++) {
+          vec[j] = randn(rng);
+        }
+        clipSig[c] = vec;
+      }
+
+      // Small personal resting offset per subject
+      const subjBias = new Array(numSubjects);
+      for (let u = 0; u < numSubjects; u++) {
+        const vec = new Float64Array(numFeatures);
+        for (let j = 0; j < numFeatures; j++) {
+          vec[j] = randn(rng) * 0.25;
+        }
+        subjBias[u] = vec;
+      }
+
+      const trials = [];
+      for (let c = 0; c < numClips; c++) {
+        const label = c < halfClips ? 0 : 1;
+        for (let u = 0; u < numSubjects; u++) {
+          const x = new Float64Array(numFeatures);
+          for (let j = 0; j < numFeatures; j++) {
+            x[j] = clipSig[c][j] + subjBias[u][j] + randn(rng) * noiseLevel;
+          }
+          trials.push({
+            id: c * numSubjects + u,
+            clip: c,
+            subject: u,
+            label: label,
+            x: x
+          });
+        }
+      }
+
+      // --- Split 1: Random trial split (leaky: same clips appear in train & test) ---
+      const class0Trials = shuffleArray(
+        trials.filter(function (tr) { return tr.label === 0; }),
+        rng
+      );
+      const class1Trials = shuffleArray(
+        trials.filter(function (tr) { return tr.label === 1; }),
+        rng
+      );
+
+      let leakyFoldSum = 0;
+      let sampleLeakyMap = null;
+
+      for (let f = 0; f < nFolds; f++) {
+        const trainTr = [];
+        const testTr = [];
+        for (let i = 0; i < class0Trials.length; i++) {
+          if (i % nFolds === f) testTr.push(class0Trials[i]);
+          else trainTr.push(class0Trials[i]);
+        }
+        for (let i = 0; i < class1Trials.length; i++) {
+          if (i % nFolds === f) testTr.push(class1Trials[i]);
+          else trainTr.push(class1Trials[i]);
+        }
+
+        const evalRes = fitAndEvalLogistic(
+          trainTr.map(function (tr) { return tr.x; }),
+          trainTr.map(function (tr) { return tr.label; }),
+          testTr.map(function (tr) { return tr.x; }),
+          testTr.map(function (tr) { return tr.label; }),
+          numFeatures
+        );
+        leakyFoldSum += evalRes.accuracy;
+
+        if (r === 0 && f === 0) {
+          sampleLeakyMap = {};
+          for (let k = 0; k < testTr.length; k++) {
+            sampleLeakyMap[testTr[k].id] = evalRes.predictions[k] === testTr[k].label;
+          }
+        }
+      }
+      leakyRuns[r] = leakyFoldSum / nFolds;
+
+      // --- Split 2: Whole clips held out (clean: zero clip overlap) ---
+      const clips0 = [];
+      const clips1 = [];
+      for (let c = 0; c < halfClips; c++) {
+        clips0.push(c);
+        clips1.push(c + halfClips);
+      }
+      const shuf0 = shuffleArray(clips0, rng);
+      const shuf1 = shuffleArray(clips1, rng);
+
+      let heldFoldSum = 0;
+      let sampleHeldMap = null;
+      let sampleHeldClips = null;
+
+      for (let f = 0; f < nFolds; f++) {
+        const heldSet = {};
+        for (let i = 0; i < shuf0.length; i++) {
+          if (i % nFolds === f) heldSet[shuf0[i]] = true;
+        }
+        for (let i = 0; i < shuf1.length; i++) {
+          if (i % nFolds === f) heldSet[shuf1[i]] = true;
+        }
+
+        const trainTr = [];
+        const testTr = [];
+        for (let i = 0; i < trials.length; i++) {
+          if (heldSet[trials[i].clip]) testTr.push(trials[i]);
+          else trainTr.push(trials[i]);
+        }
+
+        const evalRes = fitAndEvalLogistic(
+          trainTr.map(function (tr) { return tr.x; }),
+          trainTr.map(function (tr) { return tr.label; }),
+          testTr.map(function (tr) { return tr.x; }),
+          testTr.map(function (tr) { return tr.label; }),
+          numFeatures
+        );
+        heldFoldSum += evalRes.accuracy;
+
+        if (r === 0 && f === 0) {
+          sampleHeldMap = {};
+          sampleHeldClips = heldSet;
+          for (let k = 0; k < testTr.length; k++) {
+            sampleHeldMap[testTr[k].id] = evalRes.predictions[k] === testTr[k].label;
+          }
+        }
+      }
+      heldOutRuns[r] = heldFoldSum / nFolds;
+
+      if (r === 0) {
+        sampleGrid = {
+          numClips: numClips,
+          numSubjects: numSubjects,
+          heldClips: sampleHeldClips,
+          cells: trials.map(function (tr) {
+            const inLeaky = Object.prototype.hasOwnProperty.call(sampleLeakyMap, tr.id);
+            const inHeld = Object.prototype.hasOwnProperty.call(sampleHeldMap, tr.id);
+            return {
+              clip: tr.clip,
+              subject: tr.subject,
+              label: tr.label,
+              inTestLeaky: inLeaky,
+              correctLeaky: inLeaky ? sampleLeakyMap[tr.id] : null,
+              inTestHeldOut: inHeld,
+              correctHeldOut: inHeld ? sampleHeldMap[tr.id] : null
+            };
+          })
+        };
+      }
+    }
+
+    let sumL = 0;
+    let sumH = 0;
+    for (let i = 0; i < numRuns; i++) {
+      sumL += leakyRuns[i];
+      sumH += heldOutRuns[i];
+    }
+
+    return {
+      numClips: numClips,
+      numSubjects: numSubjects,
+      numFeatures: numFeatures,
+      noiseLevel: noiseLevel,
+      numRuns: numRuns,
+      chance: 0.5,
+      leakyMean: sumL / numRuns,
+      heldOutMean: sumH / numRuns,
+      leakyRuns: leakyRuns,
+      heldOutRuns: heldOutRuns,
+      sampleGrid: sampleGrid
+    };
+  }
+
+  // Export pure simulation functions for Node self-testing
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+      runLeakageSimulation: runLeakageSimulation,
+      fitAndEvalLogistic: fitAndEvalLogistic
+    };
+  }
+
+  // Stop here when imported in Node without a browser DOM
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return;
+  }
+
+  /* ========================================================================
+     1. Bilingual Dictionary (Default: 中文) & Language Controller
+     ======================================================================== */
+
+  const I18N = {
+    zh: {
+      skip_link: '跳至主要内容',
+      nav_about: '关于',
+      nav_research: '研究',
+      nav_projects: '项目',
+      nav_lab: '互动实验',
+
+      aria_brand_home: 'ky 首页',
+      aria_primary_nav: '主导航',
+      aria_github_profile: 'GitHub 主页 kyzzz22',
+      aria_lang_switch: '切换语言',
+      aria_nav_toggle: '展开或收起导航菜单',
+      aria_hero_telemetry: '研究领域示意面板',
+      aria_scroll_about: '滚动至关于部分',
+      aria_pipeline_stages: '科研数据流程阶段',
+      aria_leakage_canvas: '模拟影片与被试的训练集及测试集划分矩阵图',
+      aria_split_mode: '训练集与测试集划分方式',
+      aria_toys_tablist: '更多互动小实验标签页',
+      aria_vad_canvas: '可交互二维愉悦度与唤醒度情绪空间：可拖动光点或使用方向键移动',
+      aria_vad_coords: '当前 VAD 坐标',
+      aria_emotion_presets: '预设情绪词',
+      aria_recovery_canvas: '刺激后生理信号指数恢复模拟曲线图',
+      aria_signal_type: '生理信号类型',
+
+      hero_eyebrow: '芝浦工业大学 · 硕士一年级 · 日本',
+      hero_tagline: '身体信号读到的是情绪，还是正在看的电影？',
+      hero_summary:
+        '在公开的情绪影片数据集里，看似能从<strong>心率</strong>、<strong>皮肤电导</strong>和<strong>脑电</strong>“读出情绪”的分类器（根据信号自动分类的算法），往往只是认出了正在播放的是哪段影片。我的研究聚焦于建立把“刺激信息”与“情绪信息”拆分开的检验流程，并开发支撑实验全流程的开源数据工具。',
+      hero_cta_research: '了解这项研究',
+      hero_cta_lab: '试玩泄漏模拟',
+      hero_scope_title: 'signal.scope // 波形示意',
+      hero_sim_badge: '模拟示意 · 非研究数据',
+
+      metric_k_split: 'CONTROL',
+      metric_v_split: '整段影片留出',
+      metric_k_space: 'MODEL',
+      metric_k_stack: 'STACK',
+      metric_v_stack: '设计 → 可视化',
+      field_hint: '背景粒子：悬停推开 · 按住吸引',
+
+      about_index: '01 // 关于',
+      about_title: '研究与工程方向',
+      about_lead: '连接情感心理学、生理信号测量与可复现的科研软件工具。',
+      about_c1_badge: '硕士 · 一年级',
+      about_c1_title: '芝浦工业大学',
+      about_c1_desc: '日本芝浦工业大学硕士一年级学生，关注实证实验设计与人类情绪状态的定量建模。',
+      about_c2_badge: '情绪 × 生理信号',
+      about_c2_title: '情绪与生理信号研究',
+      about_c2_desc:
+        '研究情绪词语义、主观情绪评分与生理信号之间的关系，涵盖 <strong>VAD 情绪三维模型</strong>、<strong>心率/皮肤电导恢复曲线</strong>及跨数据集的生理情绪检验。',
+      about_c3_badge: '全流程',
+      about_c3_title: '科研数据平台',
+      about_c3_desc: '设计与构建覆盖完整实验生命周期的可靠科研数据基础设施：',
+      pipe_1: '设计',
+      pipe_2: '采集',
+      pipe_3: '存储',
+      pipe_4: '分析',
+      pipe_5: '可视化',
+
+      res_index: '02 // 研究',
+      res_title: '我在研究什么？',
+      res_lead: '先说目前现状，再展开原因——尽量用大白话讲清楚。',
+      res_q_kicker: '核心问题',
+      res_conclusion_first: '先看现状',
+      res_headline_q:
+        '生理信号（心率、皮肤电导、脑电）究竟能判断一个人感受到什么情绪，还是只能判断他当时正在看什么？',
+      res_jargon_gloss:
+        '<strong>术语说明：</strong>分类器（classifier）指根据输入信号自动判断类别的算法；皮肤电导（SCL）指微弱出汗引起的皮肤导电变化；脑电（EEG）指在头皮记录到的脑电波；随机猜测水平（chance level）指表现与盲猜无异。',
+      res_answer_label: '目前的直白回答',
+      res_answer_body:
+        '在多个公开数据集（DEAP、DREAMER、AMIGOS、ECSMP 等）中，一个看似能从身体信号“读出情绪”的分类器，其实大多是在读取<strong>刺激本身</strong>（正在播放的是哪段影片）——一旦妥善隔离同一段影片和同一个人，真正属于情绪的信号就会跌回随机猜测水平。因此，这项研究的贡献是一套把“刺激信息”与“情绪信息”严谨分离的检验流程，外加一张诚实标出公开数据能说什么、不能说什么的地图。',
+      res_jump_demo: '去下方互动实验亲眼看“分类器为什么会骗过你”',
+
+      res_lines_kicker: '三条并进线索',
+      res_lines_title: '拆解这个问题的三个角度',
+      lbl_question: '问题',
+      lbl_how: '做法',
+      lbl_status: '目前进展',
+
+      res_l1_title: '词义 vs. 真实体验',
+      res_l1_q:
+        '情绪词典（NRC-VAD，人工评出的三维词义坐标：愉悦度 Valence、唤醒度 Arousal、支配度 Dominance）里的词坐标，与人们看完影片后对自身感受的打分一致吗？',
+      res_l1_how: '跨数据集比对 NRC-VAD 情绪词三维坐标与人们看完影片后的感受评分。',
+      res_l1_status:
+        '愉悦度与唤醒度跨数据集高度吻合；支配度不稳定——在其中一个数据集里表现得像唤醒度，提示人们对“支配度”量表的理解可能并不一致。',
+
+      res_l2_title: '刺激后的生理恢复',
+      res_l2_q: '看完一段吓人的影片后，心率（HR）和皮肤电导（SCL）如何回落回静息基线？这种恢复快慢是不是稳定的个人特征？',
+      res_l2_how: '结合时间变化过程与个人基线，观察刺激后心率与皮肤电导的反应幅度及回落速度。',
+      res_l2_status: '一个人受刺激时的反应幅度可以稳定重复，但恢复速度目前并未表现出稳定的个人特征。',
+
+      res_l3_title: '生理与情绪模型',
+      res_l3_q: '身体信号中，是否存在任何能跨不同人、不同刺激影片和不同数据集稳定存活下来的情绪结构？',
+      res_l3_how: '在四个数据集上采用更严格的控制（妥善处理同一影片与同一人），检验身体信号中是否存在稳定结构。',
+      res_l3_status:
+        '就愉悦度与唤醒度而言，四个数据集的结果均处于随机猜测水平；更严格控制下阳性发现会缩小或消失，阴性结果同样作为研究结果报告。',
+
+      res_tl_kicker: '为什么会走到这里',
+      res_tl_title: '研究问题是如何演变的',
+      res_tl_1: '从“车内环境与舒适度”出发——<strong>因为</strong>范围过于宽泛，<strong>所以</strong>收窄到情绪词词义与真实体验的对比。',
+      res_tl_2: '<strong>因为</strong>静态评分信号偏弱，<strong>所以</strong>转向时间变化过程与个人基线。',
+      res_tl_3: '加入实验室的“生理与情绪模型”研究主线。',
+      res_tl_4: '检验身体信号反映的究竟是“情绪”还是“影片”。',
+      res_tl_5: '<strong>因为</strong>发现信号主要来自影片本身，<strong>所以</strong>研究主张转为建立一套分离流程。',
+      res_tl_note: '被放弃的分支同样保留在案。',
+
+      res_princ_kicker: '研究底线',
+      res_princ_title: '三条工作原则',
+      res_princ_1: '<strong>先预注册检验，再看数据</strong>：看结果之前先定死拆分规则与判断标准，不事后挑好结果。',
+      res_princ_2: '<strong>如实报告阴性结果</strong>：表现落回随机猜测水平同样是有价值的研究发现，不隐藏。',
+      res_princ_3: '<strong>每条陈述可追溯到源文件</strong>：每一项说法都有对应的源文件作为依据。',
+
+      res_status_pill: '研究进行中',
+      res_status_title: '当前状态说明',
+      res_status_body: '硕士论文进行中。此处展示的均为阶段性研究进展，尚未经过同行评审。',
+
+      proj_index: '03 // 项目',
+      proj_title: '开源软件与工具',
+      proj_lead: '覆盖生理数据管理、离线优先实验流程、图像分层处理与视觉无障碍的开源项目。',
+      proj_1_desc:
+        '科研数据平台：将 <strong>VictoriaMetrics</strong>、<strong>MongoDB</strong> 与 <strong>PostgreSQL</strong> 统一在局域网 Web 界面背后，管理高频生理信号、实验元数据与结构化数据集。',
+      proj_2_desc: '面向行为与生理研究的本地优先可视化实验编排系统——在完全离线环境下编写、调度并检查多阶段实验协议。',
+      proj_3_desc: '照片转分色版画图像处理工具，支持独立黑版与色版生成、人物色彩自动保护以及交互式手动区域修补。',
+      proj_4_desc: '面向色觉障碍用户的 Chrome 浏览器扩展，通过实时 CSS 色彩矩阵滤镜平滑调节网页色彩补偿强度。',
+
+      lab_index: '04 // 互动实验',
+      lab_title: '互动原理模拟',
+      lab_lead: '两个浏览器实时模拟演示：先用真实分类器看清“刺激泄漏”如何骗过评估，再在辅助沙盒中体验情绪维度与生理恢复曲线。',
+      sim_badge: '模拟演示 — 仅供原理说明，非研究数据',
+
+      demoA_kicker: '演示 01 · 核心机制',
+      demoA_title: '为什么分类器会骗过你',
+      demoA_subtitle:
+        '模拟 <code>影片 × 被试</code> 试次：每段影片有独特的刺激信号模式，但情绪标签本身<strong>没有任何额外真实效应</strong>。浏览器实时训练逻辑回归分类器并经多轮平均。',
+      demoA_bars_title: '实时模拟准确率 vs. 随机猜测线（50%）',
+      demoA_chance_lbl: '50% 随机猜测',
+      demoA_opt_leaky: '随机拆分试次（存在泄漏）',
+      demoA_opt_heldout: '整段影片留出（无泄漏）',
+      demoA_matrix_hint: '每一行是一段影片，每一列是一名模拟被试；切换右侧划分方式，观察测试集落在哪里',
+      demoA_split_label: '训练 / 测试集划分方式',
+      demoA_btn_leaky: '随机拆分试次（泄漏）',
+      demoA_btn_heldout: '整段影片留出',
+      demoA_clips_lbl: '模拟影片数量',
+      demoA_clips_min: '6 段（更容易死记）',
+      demoA_clips_max: '24 段',
+      demoA_noise_lbl: '信号噪声强度 (σ)',
+      demoA_noise_min: '0.2 干净信号',
+      demoA_noise_max: '2.5 强噪声',
+      demoA_rerun: '重新随机抽样并计算',
+      demoA_method_note: '真实计算：L2 正则逻辑回归 · 18 维模拟生理特征 · 每段影片 10 名模拟被试 · 真实情绪效应 = 0',
+
+      demoA_runs_fmt: '{n} 轮重复平均',
+      demoA_kicker_leaky: '当前视图 · 随机拆分（存在泄漏）',
+      demoA_kicker_heldout: '当前视图 · 整段影片留出（无泄漏）',
+      demoA_explain_leaky:
+        '训练集和测试集共享了同一批影片——分类器只需记住每段影片的生理“指纹”，根本不用读懂情绪，就能考出远高于随机猜测的分数。',
+      demoA_explain_heldout:
+        '测试影片在训练阶段从未出现过——记住影片“指纹”的捷径失效了；因为情绪标签本身没有真实信号，准确率立刻跌回随机猜测水平附近。',
+      demoA_canvas_title_leaky: '单折划分示意：测试试次散布在每一段已见影片中（泄漏）',
+      demoA_canvas_title_heldout: '单折划分示意：整行影片完全留出作测试（无泄漏）',
+      demoA_matrix_result_leaky:
+        '单折文本结果（{clips} 段影片 × {subjects} 名被试）：测试试次散布在全部 {seen} 段已见影片中，猜对 {ok}/{total}（{pct}%）。',
+      demoA_matrix_result_heldout:
+        '单折文本结果（{clips} 段影片 × {subjects} 名被试）：整段留出 {held} 段未见影片作测试，猜对 {ok}/{total}（{pct}%）。',
+      demoA_live_fmt:
+        '模拟已更新：{runs} 轮平均准确率——随机拆分（泄漏）{leaky}%，整段影片留出（无泄漏）{heldout}%（随机猜测 50%）。{explain}',
+      demoA_leg_train: '训练试次',
+      demoA_leg_ok: '测试：猜对',
+      demoA_leg_err: '测试：猜错',
+      demoA_axis_clips: '影片 (行)',
+      demoA_axis_subjects: '模拟被试 (列)',
+
+      demoB_kicker: '演示 02 · 概念沙盒',
+      demoB_title: '更多互动小实验',
+      toy_tab_vad: 'VAD 情绪空间',
+      toy_tab_recovery: '心率 / 皮肤电导恢复曲线',
+
+      vad_subtitle:
+        '在愉悦度（Valence）× 唤醒度（Arousal）平面拖动光点，并通过滑块调节支配度（Dominance），观察光点大小、亮度与三维语义近邻的变化。',
+      vad_approx_note: '说明：此处情绪词坐标仅为便于直觉理解的近似示意，真实人工评分常模请查阅 NRC-VAD 词典。',
+      vad_canvas_hint: '拖动光点 · 点击任意情绪词 · 支持方向键微调',
+      vad_nearest_kicker: '最近的情绪词',
+      vad_dom_label: '支配度 Dominance (D)',
+      vad_dom_min: '-1.0 受控 / 无力（小而暗）',
+      vad_dom_max: '+1.0 掌控 / 主导（大而亮）',
+      vad_neighbors_title: '最近语义锚点（三维欧氏距离）',
+
+      rec_subtitle:
+        '刺激发生在 <code class="inline-formula">t = 0</code> 后，以理想指数模型 <code class="inline-formula">y(t) = B + A·e<sup>−t/τ</sup></code> 示意生理指标回落到基线的过程。',
+      rec_canvas_hint: '沿曲线悬停查看任意时刻的恢复比例',
+      rec_t90_kicker: '恢复至 90% 所需时间',
+      rec_t90_sub: '回落至距基线 0.1·A 以内',
+      rec_baseline_lbl: '静息基线 Baseline (B)',
+      rec_amp_lbl: '反应峰值幅度 Amplitude (A)',
+      rec_tau_lbl: '恢复时间常数 (τ)',
+      rec_stat_peak: '峰值 (B + A)',
+      rec_stat_target: '90% 目标 (B + 0.1A)',
+      rec_stat_t50: '半衰期 t₅₀ = τ·ln(2)',
+      rec_x_axis: '刺激后经过时间 (s)',
+      rec_stim_peak: '刺激峰值',
+      rec_pre_stim: '刺激前静息基线',
+      rec_pct_suffix: '% 已恢复',
+
+      typing_phrases: [
+        '把“刺激信息”与“情绪信息”拆开检验',
+        '公开数据集里，分类器往往读到的是影片本身',
+        '情绪词义 vs. 真实体验 · 刺激后生理恢复',
+        '科研数据工具：设计 → 采集 → 存储 → 分析 → 可视化'
+      ],
+      typing_fallback: '检验生理信号究竟反映情绪，还是刺激本身'
+    },
+
+    en: {
+      skip_link: 'Skip to main content',
+      nav_about: 'About',
+      nav_research: 'Research',
+      nav_projects: 'Projects',
+      nav_lab: 'Interactive Lab',
+
+      aria_brand_home: 'ky home',
+      aria_primary_nav: 'Primary navigation',
+      aria_github_profile: 'GitHub profile kyzzz22',
+      aria_lang_switch: 'Language switch',
+      aria_nav_toggle: 'Toggle navigation menu',
+      aria_hero_telemetry: 'Research domain illustration',
+      aria_scroll_about: 'Scroll to About section',
+      aria_pipeline_stages: 'Research data pipeline stages',
+      aria_leakage_canvas: 'Simulated clips by subjects train and test split matrix',
+      aria_split_mode: 'Train and test split mode',
+      aria_toys_tablist: 'Additional interactive toys',
+      aria_vad_canvas: 'Interactive 2D Valence by Arousal emotion space. Drag with pointer or use arrow keys to move the point.',
+      aria_vad_coords: 'Current VAD coordinates',
+      aria_emotion_presets: 'Emotion presets',
+      aria_recovery_canvas: 'Simulated physiological exponential recovery curve after a stimulus',
+      aria_signal_type: 'Physiological signal type',
+
+      hero_eyebrow: 'Shibaura Institute of Technology · MSc Year 1 · Japan',
+      hero_tagline: 'Does the body read emotion — or just the movie?',
+      hero_summary:
+        'In public emotional-film datasets, a classifier (an algorithm that predicts categories from signals) that seems to read emotion from <strong>heart rate</strong>, <strong>skin conductance</strong>, and <strong>EEG</strong> is often just recognizing which film clip was playing. My research builds a careful procedure to separate stimulus information from emotion information — alongside open-source tools for research data workflows.',
+      hero_cta_research: 'Read the Research',
+      hero_cta_lab: 'Try the Leakage Demo',
+      hero_scope_title: 'signal.scope // preview',
+      hero_sim_badge: 'Simulation — not real data',
+
+      metric_k_split: 'CONTROL',
+      metric_v_split: 'Clip Held-Out',
+      metric_k_space: 'MODEL',
+      metric_k_stack: 'STACK',
+      metric_v_stack: 'Design → Viz',
+      field_hint: 'Field: hover to repel · hold click to attract',
+
+      about_index: '01 // ABOUT',
+      about_title: 'Research & Engineering Focus',
+      about_lead: 'Bridging affective psychology, biosignal measurement, and reproducible software infrastructure.',
+      about_c1_badge: 'MSc · Year 1',
+      about_c1_title: 'Shibaura Institute of Technology',
+      about_c1_desc:
+        "First-year Master's student at Shibaura Institute of Technology, Japan. Focused on empirical study design and quantitative modeling of human affective states.",
+      about_c2_badge: 'Affect × Biosignals',
+      about_c2_title: 'Emotion & Physiology Research',
+      about_c2_desc:
+        'Investigating how emotion words, subjective ratings, and physiological signals relate — covering <strong>VAD semantic spaces</strong>, <strong>HR/SCL recovery trajectories</strong>, and cross-dataset evaluation.',
+      about_c3_badge: 'End-to-End',
+      about_c3_title: 'Research Data Platforms',
+      about_c3_desc: 'Designing and building reliable research data tooling across the complete experimental lifecycle:',
+      pipe_1: 'Design',
+      pipe_2: 'Collection',
+      pipe_3: 'Storage',
+      pipe_4: 'Analysis',
+      pipe_5: 'Visualization',
+
+      res_index: '02 // RESEARCH',
+      res_title: 'What I Research',
+      res_lead: 'Current answer first, then the reasoning chain — in plain language.',
+      res_q_kicker: 'HEADLINE QUESTION',
+      res_conclusion_first: 'Answer First',
+      res_headline_q:
+        'Can physiological signals (heart rate, skin conductance, EEG) tell what emotion a person feels — or do they only tell what they were looking at?',
+      res_jargon_gloss:
+        '<strong>Plain terms:</strong> classifier = an algorithm that predicts a category from input signals; skin conductance (SCL) = tiny shifts in sweat-driven skin conductivity; EEG = scalp brainwave recordings; chance level = no better than random guessing.',
+      res_answer_label: 'Plain-language answer so far',
+      res_answer_body:
+        'In public datasets (DEAP, DREAMER, AMIGOS, ECSMP and others), a classifier that seems to read emotion from the body is mostly reading the <strong>stimulus</strong> (the film clip) — when the same clips and people are handled carefully, emotion-specific signal falls to chance level. So the contribution is a careful procedure to separate "stimulus information" from "emotion information", plus an honest map of what public data can and cannot say.',
+      res_jump_demo: 'See why in the live "classifier can fool you" simulation below',
+
+      res_lines_kicker: 'THREE RESEARCH LINES',
+      res_lines_title: 'Three Angles on the Problem',
+      lbl_question: 'Question',
+      lbl_how: 'How',
+      lbl_status: 'Current progress',
+
+      res_l1_title: 'Words vs. experience',
+      res_l1_q:
+        'Do the Valence (pleasantness), Arousal (activation), and Dominance (sense of control) coordinates of emotion words in the NRC-VAD lexicon match how people rate what they felt after watching films?',
+      res_l1_how: 'Compare NRC-VAD emotion-word coordinates with how people rate what they felt after watching films across datasets.',
+      res_l1_status:
+        'Valence and Arousal match strongly across datasets; Dominance is unstable — in one dataset it behaves like arousal, suggesting people interpret the "dominance" scale differently.',
+
+      res_l2_title: 'Recovery after a stimulus',
+      res_l2_q: 'After a scary clip, how do heart rate (HR) and skin conductance (SCL) return to baseline, and is that recovery a stable personal trait?',
+      res_l2_how: 'Examine post-stimulus HR and SCL time courses against personal baselines, looking at reaction size and recovery speed.',
+      res_l2_status: 'Reaction size is repeatable within a person; recovery speed is not (so far).',
+
+      res_l3_title: 'A model of physiology & emotion',
+      res_l3_q: 'Is there any structure in the body signals that survives across people, stimuli, and datasets?',
+      res_l3_how: 'Test across four datasets under stricter controls (handling the same clips and people carefully) whether any signal structure survives.',
+      res_l3_status:
+        'For valence and arousal, results sit at chance level across four datasets; positive findings shrink or vanish under stricter controls, and negative results are reported as results.',
+
+      res_tl_kicker: 'THE REASONING CHAIN',
+      res_tl_title: 'How the question changed',
+      res_tl_1: 'Started with in-car environment &amp; comfort — too broad, <strong>so</strong> narrowed to the meaning of emotion words vs. experience.',
+      res_tl_2: 'Static ratings were weak, <strong>so</strong> turned to time courses and personal baselines.',
+      res_tl_3: "Joined the lab's physiology-model line.",
+      res_tl_4: 'Tested whether the signal reflects emotion or the film.',
+      res_tl_5: 'Found the signal is mostly the film, <strong>so</strong> the claim became a separation procedure.',
+      res_tl_note: 'Dropped branches are kept on record.',
+
+      res_princ_kicker: 'PRINCIPLES',
+      res_princ_title: 'How the Work Is Checked',
+      res_princ_1: '<strong>Pre-register the test before looking</strong>: lock in split rules and criteria before inspecting outcomes.',
+      res_princ_2: '<strong>Report null results</strong>: chance-level outcomes are reported as findings, not hidden away.',
+      res_princ_3: '<strong>Every claim traceable to a source file</strong>: each claim can be traced back to a source file.',
+
+      res_status_pill: 'WORK IN PROGRESS',
+      res_status_title: 'Current Status',
+      res_status_body: "Master's thesis in progress. Results shown are work in progress, not peer-reviewed.",
+
+      proj_index: '03 // PROJECTS',
+      proj_title: 'Selected Open-Source Work',
+      proj_lead: 'Systems for physiological data management, local-first experimentation, image tooling, and visual accessibility.',
+      proj_1_desc:
+        'Research data platform uniting <strong>VictoriaMetrics</strong>, <strong>MongoDB</strong>, and <strong>PostgreSQL</strong> behind a unified LAN web UI for high-frequency biosignals, experiment metadata, and structured datasets.',
+      proj_2_desc:
+        'Local-first visual experiment workflow system built for behavioral & physiological research — authoring, orchestrating, and inspecting structured multi-stage protocols offline.',
+      proj_3_desc:
+        'Photo-to-woodcut image processing app supporting independent black and color plates, automatic person color protection, and interactive manual region editing.',
+      proj_4_desc:
+        'Chrome extension for color vision deficiency applying real-time CSS color-matrix filters across web pages with smoothly adjustable correction intensity.',
+
+      lab_index: '04 // INTERACTIVE LAB',
+      lab_title: 'Interactive Principle Simulations',
+      lab_lead:
+        'Two browser simulations: first watch a real classifier get fooled by clip leakage, then explore dimensional affect and recovery curves in the sandbox.',
+      sim_badge: 'Simulation — illustrative, not study data',
+
+      demoA_kicker: 'DEMO 01 · CORE MECHANISM',
+      demoA_title: 'Why a classifier can fool you',
+      demoA_subtitle:
+        'Simulated <code>clips × subjects</code> trials where each clip has a stimulus-driven signal pattern, while the emotion label has <strong>no true effect</strong> beyond the clip. A real logistic classifier runs live and averages across repeated runs.',
+      demoA_bars_title: 'Live Simulated Accuracy vs. Chance Line (50%)',
+      demoA_chance_lbl: '50% chance',
+      demoA_opt_leaky: 'Random trials (leaky)',
+      demoA_opt_heldout: 'Whole clips held out',
+      demoA_matrix_hint: 'Each row is a clip, each column is a simulated subject; toggle the split on the right to see where test trials land',
+      demoA_split_label: 'Split train/test',
+      demoA_btn_leaky: 'Random trials (leaky)',
+      demoA_btn_heldout: 'Whole clips held out',
+      demoA_clips_lbl: 'Number of clips',
+      demoA_clips_min: '6 clips (easier to memorize)',
+      demoA_clips_max: '24 clips',
+      demoA_noise_lbl: 'Noise level (σ)',
+      demoA_noise_min: '0.2 clean signal',
+      demoA_noise_max: '2.5 heavy noise',
+      demoA_rerun: 'Re-sample & recompute',
+      demoA_method_note: 'Computed live: L2-regularized logistic regression · 18 simulated features · 10 subjects per clip · true emotion effect = 0',
+
+      demoA_runs_fmt: 'avg of {n} runs',
+      demoA_kicker_leaky: 'ACTIVE VIEW · RANDOM TRIALS (LEAKY)',
+      demoA_kicker_heldout: 'ACTIVE VIEW · WHOLE CLIPS HELD OUT',
+      demoA_explain_leaky:
+        "Train and test share the same clips — so the classifier memorizes each clip's signal fingerprint and scores well above chance without reading emotion at all.",
+      demoA_explain_heldout:
+        'Test clips are completely unseen during training — the clip-fingerprint shortcut breaks down, and accuracy drops back near chance because the emotion label carries no true signal.',
+      demoA_canvas_title_leaky: 'One fold: test trials scattered inside already-seen clip rows (leaky)',
+      demoA_canvas_title_heldout: 'One fold: entire clip rows held out for testing (no clip overlap)',
+      demoA_matrix_result_leaky:
+        'Sample fold text summary ({clips} clips × {subjects} subjects): test trials scattered across all {seen} seen clips — {ok}/{total} correct ({pct}%).',
+      demoA_matrix_result_heldout:
+        'Sample fold text summary ({clips} clips × {subjects} subjects): {held} unseen clips held out — {ok}/{total} correct ({pct}%).',
+      demoA_live_fmt:
+        'Simulation updated ({runs}-run average): random trials (leaky) {leaky}%, whole clips held out {heldout}% (50% chance). {explain}',
+      demoA_leg_train: 'Train',
+      demoA_leg_ok: 'Test: correct',
+      demoA_leg_err: 'Test: wrong',
+      demoA_axis_clips: 'CLIPS (rows)',
+      demoA_axis_subjects: 'SUBJECTS (cols)',
+
+      demoB_kicker: 'DEMO 02 · CONCEPTUAL SANDBOX',
+      demoB_title: 'More toys',
+      toy_tab_vad: 'Emotion in VAD Space',
+      toy_tab_recovery: 'HR / SCL Recovery Curve',
+
+      vad_subtitle:
+        'Drag the point across Valence × Arousal, and slide Dominance to adjust point size, brightness, and 3D semantic proximity.',
+      vad_approx_note:
+        'Note: word coordinates shown here are approximate illustrations for intuition only — see the NRC-VAD lexicon for real human-rated norms.',
+      vad_canvas_hint: 'Drag point · Click any word · Arrow keys supported',
+      vad_nearest_kicker: 'NEAREST EMOTION',
+      vad_dom_label: 'Dominance (D)',
+      vad_dom_min: '-1.0 Submissive (small, dim)',
+      vad_dom_max: '+1.0 Dominant (large, bright)',
+      vad_neighbors_title: 'Closest Semantic Anchors (3D Euclidean)',
+
+      rec_subtitle:
+        'Exponential recovery <code class="inline-formula">y(t) = B + A·e<sup>−t/τ</sup></code> following a stimulus at <code class="inline-formula">t = 0</code>.',
+      rec_canvas_hint: 'Hover along the curve to inspect instantaneous recovery',
+      rec_t90_kicker: 'TIME TO 90% RECOVERY',
+      rec_t90_sub: 'within 0.1·A of baseline',
+      rec_baseline_lbl: 'Baseline (B)',
+      rec_amp_lbl: 'Peak Amplitude (A)',
+      rec_tau_lbl: 'Recovery Time Constant (τ)',
+      rec_stat_peak: 'Peak (B + A)',
+      rec_stat_target: '90% Target (B + 0.1A)',
+      rec_stat_t50: 'Half-life t₅₀ = τ·ln(2)',
+      rec_x_axis: 'TIME AFTER STIMULUS (s)',
+      rec_stim_peak: 'Stimulus peak',
+      rec_pre_stim: 'Pre-stimulus baseline',
+      rec_pct_suffix: '% recovered',
+
+      typing_phrases: [
+        'separating stimulus fingerprints from emotion signals',
+        'testing whether classifiers read emotion — or just the clip',
+        'emotion words vs. lived experience · physiological recovery',
+        'research data tools: design → collection → storage → analysis → viz'
+      ],
+      typing_fallback: 'testing whether body signals read emotion — or just the movie'
+    }
+  };
+
+  let currentLang = 'zh';
+  const langListeners = [];
+
+  function t(key) {
+    const dict = I18N[currentLang] || I18N.zh;
+    if (Object.prototype.hasOwnProperty.call(dict, key)) return dict[key];
+    return Object.prototype.hasOwnProperty.call(I18N.zh, key) ? I18N.zh[key] : key;
+  }
+
+  function onLangChange(fn) {
+    langListeners.push(fn);
+  }
+
+  function applyLanguage(lang) {
+    currentLang = lang === 'en' ? 'en' : 'zh';
+    document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
+
+    const textEls = document.querySelectorAll('[data-i18n]');
+    for (let i = 0; i < textEls.length; i++) {
+      const key = textEls[i].getAttribute('data-i18n');
+      if (key && Object.prototype.hasOwnProperty.call(I18N[currentLang], key)) {
+        textEls[i].textContent = I18N[currentLang][key];
+      }
+    }
+
+    const htmlEls = document.querySelectorAll('[data-i18n-html]');
+    for (let i = 0; i < htmlEls.length; i++) {
+      const key = htmlEls[i].getAttribute('data-i18n-html');
+      if (key && Object.prototype.hasOwnProperty.call(I18N[currentLang], key)) {
+        htmlEls[i].innerHTML = I18N[currentLang][key];
+      }
+    }
+
+    const ariaEls = document.querySelectorAll('[data-i18n-aria]');
+    for (let i = 0; i < ariaEls.length; i++) {
+      const key = ariaEls[i].getAttribute('data-i18n-aria');
+      if (key && Object.prototype.hasOwnProperty.call(I18N[currentLang], key)) {
+        ariaEls[i].setAttribute('aria-label', I18N[currentLang][key]);
+      }
+    }
+
+    const langBtns = document.querySelectorAll('.lang-btn[data-lang]');
+    for (let i = 0; i < langBtns.length; i++) {
+      const active = langBtns[i].getAttribute('data-lang') === currentLang;
+      langBtns[i].classList.toggle('is-active', active);
+      langBtns[i].setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+
+    for (let i = 0; i < langListeners.length; i++) {
+      langListeners[i](currentLang);
+    }
+  }
+
+  function initLanguageToggle() {
+    const langBtns = Array.from(document.querySelectorAll('.lang-btn[data-lang]'));
+    langBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const nextLang = btn.getAttribute('data-lang');
+        if (nextLang && nextLang !== currentLang) {
+          applyLanguage(nextLang);
+        }
+      });
+    });
+  }
+
+  /* ========================================================================
      Shared Preferences & Utilities
      ======================================================================== */
 
@@ -32,8 +872,8 @@
     return Math.min(max, Math.max(min, val));
   }
 
-  function lerp(a, b, t) {
-    return a + (b - a) * t;
+  function lerp(a, b, tVal) {
+    return a + (b - a) * tVal;
   }
 
   function formatSigned(val, digits) {
@@ -71,7 +911,7 @@
     if (ctx) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
-    return { ctx, width, height };
+    return { ctx: ctx, width: width, height: height };
   }
 
   function drawRoundedRect(ctx, x, y, w, h, r) {
@@ -89,8 +929,47 @@
     ctx.closePath();
   }
 
+  function wrapCanvasText(ctx, text, maxWidth) {
+    if (!text) return [''];
+    if (ctx.measureText(text).width <= maxWidth) return [text];
+
+    const tokens =
+      text.match(/[^\s\u3000-\u9fff\uff00-\uffef]+|[（【「『]?[\u3000-\u9fff\uff00-\uffef][：，。、）】」』]?|\s+/g) || [text];
+    const lines = [];
+    let current = '';
+
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (!current && /^\s+$/.test(tok)) continue;
+
+      const candidate = current + tok;
+      if (ctx.measureText(candidate.trimEnd()).width <= maxWidth) {
+        current = candidate;
+      } else if (!current) {
+        let chunk = '';
+        for (let c = 0; c < tok.length; c++) {
+          if (chunk && ctx.measureText(chunk + tok[c]).width > maxWidth) {
+            lines.push(chunk);
+            chunk = tok[c];
+          } else {
+            chunk += tok[c];
+          }
+        }
+        current = chunk;
+      } else {
+        lines.push(current.trimEnd());
+        current = /^\s+$/.test(tok) ? '' : tok;
+      }
+    }
+
+    if (current.trimEnd()) {
+      lines.push(current.trimEnd());
+    }
+    return lines.length ? lines : [text];
+  }
+
   /* ========================================================================
-     1. Navigation, Smooth Scroll, Mobile Drawer & Scrollspy
+     2. Navigation, Smooth Scroll, Mobile Drawer & Scrollspy
      ======================================================================== */
 
   function initNavigation() {
@@ -130,7 +1009,7 @@
       });
 
       window.addEventListener('resize', function () {
-        if (window.innerWidth > 760) {
+        if (window.innerWidth > 860) {
           setMobileOpen(false);
         }
       });
@@ -150,6 +1029,17 @@
         behavior: reducedMotion ? 'auto' : 'smooth',
         block: 'start'
       });
+
+      if (anchor.classList.contains('skip-link') || target.hasAttribute('tabindex')) {
+        if (!target.hasAttribute('tabindex')) {
+          target.setAttribute('tabindex', '-1');
+        }
+        try {
+          target.focus({ preventScroll: true });
+        } catch (_) {
+          target.focus();
+        }
+      }
 
       if (window.history && typeof window.history.replaceState === 'function') {
         try {
@@ -214,7 +1104,7 @@
   }
 
   /* ========================================================================
-     2. Scroll-Reveal Animations
+     3. Scroll-Reveal Animations
      ======================================================================== */
 
   function initScrollReveal() {
@@ -240,8 +1130,8 @@
         });
       },
       {
-        threshold: 0.1,
-        rootMargin: '0px 0px -36px 0px'
+        threshold: 0.08,
+        rootMargin: '0px 0px -30px 0px'
       }
     );
 
@@ -266,32 +1156,28 @@
   }
 
   /* ========================================================================
-     3. Hero Typing Effect
+     4. Bilingual Hero Typing Effect
      ======================================================================== */
 
   function initTypingEffect() {
     const target = document.getElementById('typing-text');
     if (!target) return;
 
-    const phrases = [
-      'semantic evaluation of emotion',
-      'subjective experience × physiological signals',
-      'VAD spaces · HR/SCL recovery · EEG hyperscanning',
-      'research data platforms: design → storage → viz'
-    ];
-    const staticFallback = 'semantic evaluation of emotion & physiological signals';
-
     let timerId = 0;
     let phraseIdx = 0;
     let charIdx = 0;
     let isDeleting = false;
+
+    function getPhrases() {
+      return t('typing_phrases');
+    }
 
     function stopTyping() {
       if (timerId) {
         window.clearTimeout(timerId);
         timerId = 0;
       }
-      target.textContent = staticFallback;
+      target.textContent = t('typing_fallback');
     }
 
     function tick() {
@@ -300,7 +1186,8 @@
         return;
       }
 
-      const current = phrases[phraseIdx];
+      const phrases = getPhrases();
+      const current = phrases[phraseIdx % phrases.length];
       if (!isDeleting) {
         charIdx += 1;
         target.textContent = current.slice(0, charIdx);
@@ -309,7 +1196,7 @@
           timerId = window.setTimeout(tick, 2200);
           return;
         }
-        timerId = window.setTimeout(tick, 44 + Math.random() * 24);
+        timerId = window.setTimeout(tick, currentLang === 'zh' ? 68 + Math.random() * 28 : 42 + Math.random() * 22);
       } else {
         charIdx -= 1;
         target.textContent = current.slice(0, charIdx);
@@ -319,7 +1206,7 @@
           timerId = window.setTimeout(tick, 340);
           return;
         }
-        timerId = window.setTimeout(tick, 22);
+        timerId = window.setTimeout(tick, 24);
       }
     }
 
@@ -333,22 +1220,23 @@
       charIdx = 0;
       isDeleting = false;
       target.textContent = '';
-      timerId = window.setTimeout(tick, 380);
+      timerId = window.setTimeout(tick, 320);
     }
 
     startTyping();
 
     onMotionChange(function (isReduced) {
-      if (isReduced) {
-        stopTyping();
-      } else {
-        startTyping();
-      }
+      if (isReduced) stopTyping();
+      else startTyping();
+    });
+
+    onLangChange(function () {
+      startTyping();
     });
   }
 
   /* ========================================================================
-     4. Custom Cursor Glow
+     5. Custom Cursor Glow
      ======================================================================== */
 
   function initCursorGlow() {
@@ -419,7 +1307,7 @@
   }
 
   /* ========================================================================
-     5. Background Interactive Particle Field (Connect + Repel/Attract)
+     6. Background Interactive Particle Field (Connect + Repel/Attract)
      ======================================================================== */
 
   function initParticleBackground() {
@@ -479,7 +1367,6 @@
       const repelRadius = 128;
       const attractBandOuter = 230;
 
-      // Update positions
       if (!isStatic) {
         for (let i = 0; i < particles.length; i++) {
           const p = particles[i];
@@ -494,7 +1381,6 @@
               const ny = dy / dist;
 
               if (pointer.attracting && dist < 260) {
-                // Active click-hold attraction with soft inner orbit cushion
                 const pull = (1 - dist / 260) * 0.24;
                 if (dist > 28) {
                   p.vx -= nx * pull;
@@ -504,12 +1390,10 @@
                   p.vy += ny * 0.14;
                 }
               } else if (dist < repelRadius) {
-                // Near-field smooth cursor repulsion
                 const push = Math.pow(1 - dist / repelRadius, 1.5) * 0.42;
                 p.vx += nx * push;
                 p.vy += ny * push;
               } else if (dist < attractBandOuter) {
-                // Gentle outer-ring cursor attraction creating a subtle halo
                 const band = 1 - Math.abs(dist - 178) / 52;
                 if (band > 0) {
                   p.vx -= nx * band * 0.032;
@@ -519,11 +1403,9 @@
             }
           }
 
-          // Gently relax toward baseline drift velocity
           p.vx = lerp(p.vx, p.baseVx, 0.025);
           p.vy = lerp(p.vy, p.baseVy, 0.025);
 
-          // Speed cap
           const spd = Math.hypot(p.vx, p.vy);
           if (spd > 3.2) {
             p.vx = (p.vx / spd) * 3.2;
@@ -533,7 +1415,6 @@
           p.x += p.vx;
           p.y += p.vy;
 
-          // Seamless edge wraparound
           const pad = 24;
           if (p.x < -pad) p.x = width + pad;
           else if (p.x > width + pad) p.x = -pad;
@@ -542,7 +1423,6 @@
         }
       }
 
-      // Draw inter-particle connections
       ctx.lineWidth = 0.85;
       for (let i = 0; i < particles.length; i++) {
         const a = particles[i];
@@ -562,7 +1442,6 @@
         }
       }
 
-      // Draw cursor connections when active
       if (!isStatic && pointer.active) {
         for (let i = 0; i < particles.length; i++) {
           const p = particles[i];
@@ -581,7 +1460,6 @@
         }
       }
 
-      // Draw particle nodes
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         ctx.fillStyle = p.isTeal
@@ -652,11 +1530,8 @@
     });
 
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) {
-        stop();
-      } else {
-        start();
-      }
+      if (document.hidden) stop();
+      else start();
     });
 
     let resizeTimer = 0;
@@ -679,7 +1554,7 @@
   }
 
   /* ========================================================================
-     6. Hero Ambient Multi-Channel Scope Canvas
+     7. Hero Ambient Multi-Channel Scope Canvas
      ======================================================================== */
 
   function initHeroScope() {
@@ -694,9 +1569,8 @@
     let rafId = 0;
     let inView = true;
 
-    function ecgSample(t) {
-      // Stylized repeating P-QRS-T cardiac cycle over [0, 1)
-      const u = ((t % 1) + 1) % 1;
+    function ecgSample(tVal) {
+      const u = ((tVal % 1) + 1) % 1;
       const p = 0.14 * Math.exp(-Math.pow((u - 0.16) / 0.038, 2));
       const q = -0.18 * Math.exp(-Math.pow((u - 0.28) / 0.014, 2));
       const r = 1.0 * Math.exp(-Math.pow((u - 0.31) / 0.015, 2));
@@ -709,7 +1583,6 @@
       if (!width || !height) return;
       ctx.clearRect(0, 0, width, height);
 
-      // Subtle scope grid
       ctx.strokeStyle = 'rgba(126, 231, 255, 0.07)';
       ctx.lineWidth = 1;
       const cols = 8;
@@ -729,7 +1602,7 @@
         ctx.stroke();
       }
 
-      // Channel 3: subtle EEG alpha ribbon (bottom band)
+      // Channel 3: EEG ribbon
       ctx.beginPath();
       const eegBase = height * 0.82;
       for (let x = 0; x <= width; x += 2) {
@@ -745,7 +1618,7 @@
       ctx.lineWidth = 1.1;
       ctx.stroke();
 
-      // Channel 2: smooth SCL phasic envelope (middle band)
+      // Channel 2: SCL envelope
       ctx.beginPath();
       const sclBase = height * 0.62;
       for (let x = 0; x <= width; x += 2) {
@@ -761,13 +1634,13 @@
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // Channel 1: HR / ECG trace (upper band)
+      // Channel 1: HR / ECG trace
       const hrBase = height * 0.42;
       const hrAmp = height * 0.24;
       ctx.beginPath();
       for (let x = 0; x <= width; x += 1.5) {
-        const t = (x / width) * 3.1 - phase * 0.42;
-        const y = hrBase - ecgSample(t) * hrAmp;
+        const tv = (x / width) * 3.1 - phase * 0.42;
+        const y = hrBase - ecgSample(tv) * hrAmp;
         if (x === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
@@ -845,7 +1718,7 @@
   }
 
   /* ========================================================================
-     7. 3D Tilt Hover on Project Cards
+     8. 3D Tilt Hover on Project Cards
      ======================================================================== */
 
   function initTiltCards() {
@@ -900,7 +1773,427 @@
   }
 
   /* ========================================================================
-     8. Interactive Demo 1: Emotion in VAD Space
+     9. Interactive Demo A: "Why a classifier can fool you"
+     ======================================================================== */
+
+  function initLeakageDemo() {
+    const canvas = document.getElementById('leakage-canvas');
+    const clipsSlider = document.getElementById('leak-clips');
+    const noiseSlider = document.getElementById('leak-noise');
+    const clipsOut = document.getElementById('leak-clips-out');
+    const noiseOut = document.getElementById('leak-noise-out');
+    const rerunBtn = document.getElementById('leak-rerun-btn');
+    const splitBtns = Array.from(document.querySelectorAll('.split-switch .mode-btn[data-split]'));
+
+    const accLeakyEl = document.getElementById('leak-acc-leaky');
+    const accHeldEl = document.getElementById('leak-acc-heldout');
+    const barLeakyEl = document.getElementById('leak-bar-leaky');
+    const barHeldEl = document.getElementById('leak-bar-heldout');
+    const dotsLeakyEl = document.getElementById('leak-dots-leaky');
+    const dotsHeldEl = document.getElementById('leak-dots-heldout');
+    const rowLeakyEl = document.getElementById('leak-row-leaky');
+    const rowHeldEl = document.getElementById('leak-row-heldout');
+    const runsMetaEl = document.getElementById('leak-runs-meta');
+
+    const explainCard = document.getElementById('leak-explain-card');
+    const activeKickerEl = document.getElementById('leak-active-kicker');
+    const activeDeltaEl = document.getElementById('leak-active-delta');
+    const explainTextEl = document.getElementById('leak-explain-text');
+    const matrixResultEl = document.getElementById('leak-matrix-result');
+    const liveStatusEl = document.getElementById('leak-live-status');
+
+    if (!canvas || !clipsSlider || !noiseSlider) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const state = {
+      numClips: parseInt(clipsSlider.value, 10) || 12,
+      noiseLevel: parseFloat(noiseSlider.value) || 0.8,
+      splitMode: 'leaky', // 'leaky' | 'heldout'
+      seed: 101,
+      result: null
+    };
+
+    let width = 0;
+    let height = 0;
+    let computeRaf = 0;
+    let announceTimer = 0;
+
+    function randomSeed() {
+      if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+        const buf = new Uint32Array(1);
+        window.crypto.getRandomValues(buf);
+        return buf[0] || 1;
+      }
+      return (((Math.random() * 0xffffffff) >>> 0) ^ (Date.now() >>> 0)) || 1;
+    }
+
+    function announceStatus(immediate) {
+      if (!liveStatusEl || !state.result) return;
+      if (announceTimer) {
+        window.clearTimeout(announceTimer);
+        announceTimer = 0;
+      }
+
+      const emit = function () {
+        announceTimer = 0;
+        const res = state.result;
+        if (!res) return;
+        const isLeaky = state.splitMode === 'leaky';
+        const explain = isLeaky ? t('demoA_explain_leaky') : t('demoA_explain_heldout');
+        liveStatusEl.textContent = t('demoA_live_fmt')
+          .replace('{runs}', String(res.numRuns))
+          .replace('{leaky}', (res.leakyMean * 100).toFixed(1))
+          .replace('{heldout}', (res.heldOutMean * 100).toFixed(1))
+          .replace('{explain}', explain);
+      };
+
+      if (immediate) {
+        emit();
+      } else {
+        announceTimer = window.setTimeout(emit, 320);
+      }
+    }
+
+    function updateMatrixTextResult() {
+      if (!matrixResultEl || !state.result || !state.result.sampleGrid) return;
+      const grid = state.result.sampleGrid;
+      const isLeaky = state.splitMode === 'leaky';
+      let total = 0;
+      let ok = 0;
+      const seenClips = {};
+
+      for (let i = 0; i < grid.cells.length; i++) {
+        const cell = grid.cells[i];
+        const inTest = isLeaky ? cell.inTestLeaky : cell.inTestHeldOut;
+        if (inTest) {
+          total += 1;
+          if (isLeaky ? cell.correctLeaky : cell.correctHeldOut) ok += 1;
+          seenClips[cell.clip] = true;
+        }
+      }
+
+      const pct = total > 0 ? ((ok / total) * 100).toFixed(1) : '0.0';
+      const heldCount = grid.heldClips ? Object.keys(grid.heldClips).length : 0;
+      const seenCount = Object.keys(seenClips).length;
+      const tpl = isLeaky ? t('demoA_matrix_result_leaky') : t('demoA_matrix_result_heldout');
+
+      matrixResultEl.textContent = tpl
+        .replace('{clips}', String(grid.numClips))
+        .replace('{subjects}', String(grid.numSubjects))
+        .replace('{seen}', String(seenCount))
+        .replace('{held}', String(heldCount))
+        .replace('{ok}', String(ok))
+        .replace('{total}', String(total))
+        .replace('{pct}', pct);
+    }
+
+    function renderRunDots(container, runs) {
+      if (!container || !runs) return;
+      const html = runs
+        .map(function (acc) {
+          const pct = clamp(acc * 100, 1.5, 98.5).toFixed(1);
+          return '<span class="acc-dot" style="left:' + pct + '%"></span>';
+        })
+        .join('');
+      container.innerHTML = html;
+    }
+
+    function updateUI() {
+      const res = state.result;
+      if (!res) return;
+
+      if (clipsOut) clipsOut.textContent = String(state.numClips);
+      if (noiseOut) noiseOut.textContent = state.noiseLevel.toFixed(2);
+      syncRangeTrack(clipsSlider);
+      syncRangeTrack(noiseSlider);
+
+      const leakyPct = res.leakyMean * 100;
+      const heldPct = res.heldOutMean * 100;
+
+      if (accLeakyEl) accLeakyEl.textContent = leakyPct.toFixed(1) + '%';
+      if (accHeldEl) accHeldEl.textContent = heldPct.toFixed(1) + '%';
+      if (barLeakyEl) barLeakyEl.style.width = clamp(leakyPct, 2, 100).toFixed(1) + '%';
+      if (barHeldEl) barHeldEl.style.width = clamp(heldPct, 2, 100).toFixed(1) + '%';
+
+      renderRunDots(dotsLeakyEl, res.leakyRuns);
+      renderRunDots(dotsHeldEl, res.heldOutRuns);
+
+      if (runsMetaEl) {
+        runsMetaEl.textContent = t('demoA_runs_fmt').replace('{n}', String(res.numRuns));
+      }
+
+      const isLeaky = state.splitMode === 'leaky';
+      if (rowLeakyEl) rowLeakyEl.classList.toggle('is-highlighted', isLeaky);
+      if (rowHeldEl) rowHeldEl.classList.toggle('is-highlighted', !isLeaky);
+
+      if (explainCard) {
+        explainCard.classList.toggle('is-leaky', isLeaky);
+        explainCard.classList.toggle('is-heldout', !isLeaky);
+      }
+      if (activeKickerEl) {
+        activeKickerEl.textContent = isLeaky ? t('demoA_kicker_leaky') : t('demoA_kicker_heldout');
+      }
+      if (activeDeltaEl) {
+        const activePct = isLeaky ? leakyPct : heldPct;
+        const delta = activePct - 50;
+        activeDeltaEl.textContent = formatSigned(delta, 1) + '% vs 50%';
+      }
+      if (explainTextEl) {
+        explainTextEl.textContent = isLeaky ? t('demoA_explain_leaky') : t('demoA_explain_heldout');
+      }
+
+      splitBtns.forEach(function (btn) {
+        const active = btn.getAttribute('data-split') === state.splitMode;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+
+      updateMatrixTextResult();
+      drawMatrix();
+    }
+
+    function drawMatrix() {
+      if (!width || !height || !state.result || !state.result.sampleGrid) return;
+
+      const grid = state.result.sampleGrid;
+      const isLeaky = state.splitMode === 'leaky';
+      const numClips = grid.numClips;
+      const numSubjects = grid.numSubjects;
+
+      ctx.clearRect(0, 0, width, height);
+
+      const compact = width < 430;
+      const padLeft = compact ? 34 : 54;
+      const padRight = 14;
+      const headerX = compact ? 14 : padLeft;
+      const maxHeaderW = Math.max(80, width - headerX - padRight);
+
+      // Top title inside canvas (wrapped cleanly for narrow viewports)
+      ctx.font = '600 ' + (compact ? '10px' : '11px') + ' "JetBrains Mono", ui-monospace, sans-serif';
+      ctx.fillStyle = isLeaky ? '#FF7B93' : '#45E3C4';
+      ctx.textAlign = 'left';
+      const titleText = isLeaky ? t('demoA_canvas_title_leaky') : t('demoA_canvas_title_heldout');
+      const titleLines = wrapCanvasText(ctx, titleText, maxHeaderW);
+      const titleLineH = compact ? 13 : 14;
+      const titleStartY = 16;
+      for (let i = 0; i < titleLines.length; i++) {
+        ctx.fillText(titleLines[i], headerX, titleStartY + i * titleLineH);
+      }
+
+      // Compact legend row (wraps cleanly if narrow)
+      let legY = titleStartY + (titleLines.length - 1) * titleLineH + 15;
+      const legItems = [
+        { color: 'rgba(126, 231, 255, 0.16)', stroke: 'rgba(126, 231, 255, 0.32)', label: t('demoA_leg_train') },
+        { color: 'rgba(69, 227, 196, 0.88)', stroke: '#45E3C4', label: t('demoA_leg_ok') },
+        { color: 'rgba(255, 123, 147, 0.85)', stroke: '#FF7B93', label: t('demoA_leg_err') }
+      ];
+      ctx.font = '400 10px "JetBrains Mono", ui-monospace, sans-serif';
+      let lx = headerX;
+      for (let i = 0; i < legItems.length; i++) {
+        const item = legItems[i];
+        const itemW = ctx.measureText(item.label).width + 24;
+        if (i > 0 && lx + itemW > width - padRight) {
+          lx = headerX;
+          legY += 14;
+        }
+        ctx.fillStyle = item.color;
+        ctx.fillRect(lx, legY - 7, 9, 9);
+        ctx.strokeStyle = item.stroke;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(lx, legY - 7, 9, 9);
+        ctx.fillStyle = 'rgba(186, 214, 232, 0.86)';
+        ctx.fillText(item.label, lx + 13, legY + 1);
+        lx += itemW + 2;
+      }
+
+      const padTop = Math.max(44, legY + 12);
+      const padBottom = 26;
+      const plotW = Math.max(20, width - padLeft - padRight);
+      const plotH = Math.max(20, height - padTop - padBottom);
+
+      // Compute grid cell geometry
+      const gapX = numSubjects > 10 ? 3 : 4;
+      const gapY = numClips >= 20 ? 2 : 3;
+      const cellW = (plotW - gapX * (numSubjects - 1)) / numSubjects;
+      const cellH = (plotH - gapY * (numClips - 1)) / numClips;
+
+      // Left class-label bar indicator (half clips Label A, half Label B)
+      const halfClips = numClips / 2;
+      const midRowY = padTop + halfClips * (cellH + gapY) - gapY / 2;
+
+      ctx.strokeStyle = 'rgba(126, 231, 255, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(padLeft - 8, midRowY);
+      ctx.lineTo(padLeft + plotW, midRowY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Draw clip rows & trial cells
+      for (let c = 0; c < numClips; c++) {
+        const ry = padTop + c * (cellH + gapY);
+
+        // Clip class tag dot on left margin
+        ctx.fillStyle = c < halfClips ? 'rgba(126, 231, 255, 0.72)' : 'rgba(255, 189, 115, 0.78)';
+        ctx.fillRect(padLeft - 9, ry + 1, 4, Math.max(2, cellH - 2));
+
+        // Subtle row label (sparse if many clips)
+        if (!compact && (numClips <= 14 || c % 2 === 0)) {
+          ctx.font = '400 9px "JetBrains Mono", ui-monospace, monospace';
+          ctx.fillStyle = 'rgba(155, 183, 204, 0.65)';
+          ctx.textAlign = 'right';
+          ctx.fillText('C' + (c + 1), padLeft - 14, ry + cellH * 0.72);
+        }
+
+        // Highlight entire held-out clip rows when in held-out mode
+        if (!isLeaky && grid.heldClips && grid.heldClips[c]) {
+          drawRoundedRect(ctx, padLeft - 3, ry - 1.5, plotW + 6, cellH + 3, 4);
+          ctx.strokeStyle = 'rgba(69, 227, 196, 0.55)';
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+      }
+
+      for (let i = 0; i < grid.cells.length; i++) {
+        const cell = grid.cells[i];
+        const x = padLeft + cell.subject * (cellW + gapX);
+        const y = padTop + cell.clip * (cellH + gapY);
+        const isTest = isLeaky ? cell.inTestLeaky : cell.inTestHeldOut;
+        const isCorrect = isLeaky ? cell.correctLeaky : cell.correctHeldOut;
+
+        const r = Math.min(3.5, cellH * 0.25);
+        drawRoundedRect(ctx, x, y, cellW, cellH, r);
+
+        if (!isTest) {
+          ctx.fillStyle = 'rgba(126, 231, 255, 0.13)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(126, 231, 255, 0.2)';
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+        } else if (isCorrect) {
+          ctx.fillStyle = 'rgba(69, 227, 196, 0.84)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(236, 246, 255, 0.65)';
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = 'rgba(255, 123, 147, 0.84)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 220, 228, 0.65)';
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
+        }
+      }
+
+      // Axis labels
+      ctx.font = '500 9.5px "JetBrains Mono", ui-monospace, sans-serif';
+      ctx.fillStyle = 'rgba(155, 183, 204, 0.78)';
+      ctx.textAlign = 'center';
+      ctx.fillText(t('demoA_axis_subjects'), padLeft + plotW / 2, height - 8);
+
+      ctx.save();
+      ctx.translate(12, padTop + plotH / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText(t('demoA_axis_clips'), 0, 0);
+      ctx.restore();
+    }
+
+    function recompute() {
+      if (computeRaf) {
+        window.cancelAnimationFrame(computeRaf);
+        computeRaf = 0;
+      }
+      state.result = runLeakageSimulation({
+        numClips: state.numClips,
+        noiseLevel: state.noiseLevel,
+        numSubjects: 10,
+        numFeatures: 18,
+        numRuns: 20,
+        seed: state.seed
+      });
+      updateUI();
+    }
+
+    function scheduleRecompute() {
+      if (!computeRaf) {
+        computeRaf = window.requestAnimationFrame(recompute);
+      }
+    }
+
+    clipsSlider.addEventListener('input', function () {
+      state.numClips = parseInt(clipsSlider.value, 10) || 12;
+      if (clipsOut) clipsOut.textContent = String(state.numClips);
+      syncRangeTrack(clipsSlider);
+      scheduleRecompute();
+    });
+
+    clipsSlider.addEventListener('change', function () {
+      state.numClips = parseInt(clipsSlider.value, 10) || 12;
+      recompute();
+      announceStatus(false);
+    });
+
+    noiseSlider.addEventListener('input', function () {
+      state.noiseLevel = parseFloat(noiseSlider.value) || 0.8;
+      if (noiseOut) noiseOut.textContent = state.noiseLevel.toFixed(2);
+      syncRangeTrack(noiseSlider);
+      scheduleRecompute();
+    });
+
+    noiseSlider.addEventListener('change', function () {
+      state.noiseLevel = parseFloat(noiseSlider.value) || 0.8;
+      recompute();
+      announceStatus(false);
+    });
+
+    splitBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const mode = btn.getAttribute('data-split');
+        if (mode && mode !== state.splitMode) {
+          state.splitMode = mode;
+          updateUI();
+          announceStatus(true);
+        }
+      });
+    });
+
+    if (rerunBtn) {
+      rerunBtn.addEventListener('click', function () {
+        let nextSeed = randomSeed();
+        if (nextSeed === state.seed) {
+          nextSeed = (nextSeed + 1) >>> 0;
+        }
+        state.seed = nextSeed;
+        recompute();
+        announceStatus(true);
+      });
+    }
+
+    function resize() {
+      const dims = setupCanvas(canvas);
+      width = dims.width;
+      height = dims.height;
+      drawMatrix();
+    }
+
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(resize).observe(canvas);
+    } else {
+      window.addEventListener('resize', resize);
+    }
+
+    onLangChange(function () {
+      updateUI();
+    });
+
+    recompute();
+    resize();
+  }
+
+  /* ========================================================================
+     10. Interactive Demo B — Tab 1: Emotion in VAD Space (illustrative)
      ======================================================================== */
 
   function initVADDemo() {
@@ -915,12 +2208,11 @@
     const neighborsListEl = document.getElementById('vad-neighbors-list');
     const presetButtons = Array.from(document.querySelectorAll('.preset-btn[data-emotion]'));
 
-    if (!canvas || !domSlider) return;
+    if (!canvas || !domSlider) return null;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return null;
 
-    // Emotion lexicon with plausible V, A, D coordinates in [-1, 1]
-    // Includes all 10 spec emotions plus pride & awe to highlight Dominance separation
+    // Approximate illustrative V, A, D coordinates in [-1, 1] (see NRC-VAD lexicon for real norms)
     const emotions = [
       { word: 'joy',         v:  0.84, a:  0.52, d:  0.58, ox:  0, oy: -14, align: 'center' },
       { word: 'excitement',  v:  0.74, a:  0.86, d:  0.52, ox: -8, oy: -12, align: 'right'  },
@@ -980,10 +2272,7 @@
       return emotions
         .map(function (em) {
           const dist = Math.hypot(state.v - em.v, state.a - em.a, state.d - em.d);
-          return {
-            emotion: em,
-            dist: dist
-          };
+          return { emotion: em, dist: dist };
         })
         .sort(function (a, b) {
           return a.dist - b.dist;
@@ -1027,74 +2316,59 @@
     }
 
     function render() {
-      if (!width || !height) return;
+      const ranked = computeRankedEmotions();
+      updateReadouts(ranked);
+      if (!width || !height || width < 10 || height < 10) return;
 
       const bounds = getPlotBounds();
-      const ranked = computeRankedEmotions();
       const top = ranked[0];
       const top3Words = {};
       for (let i = 0; i < 3; i++) {
         top3Words[ranked[i].emotion.word] = i;
       }
 
-      updateReadouts(ranked);
-
       ctx.clearRect(0, 0, width, height);
 
-      // Subtle quadrant atmospheric washes
       const midX = bounds.left + bounds.w / 2;
       const midY = bounds.top + bounds.h / 2;
 
-      // Q1 (+V, +A): bright cyan/emerald tint
       ctx.fillStyle = 'rgba(126, 231, 255, 0.045)';
       ctx.fillRect(midX, bounds.top, bounds.w / 2, bounds.h / 2);
-
-      // Q4 (+V, -A): calm teal tint
       ctx.fillStyle = 'rgba(69, 227, 196, 0.038)';
       ctx.fillRect(midX, midY, bounds.w / 2, bounds.h / 2);
-
-      // Q2 (-V, +A): subtle warm rose/amber tension tint
       ctx.fillStyle = 'rgba(255, 123, 147, 0.042)';
       ctx.fillRect(bounds.left, bounds.top, bounds.w / 2, bounds.h / 2);
-
-      // Q3 (-V, -A): muted deep indigo tint
       ctx.fillStyle = 'rgba(102, 132, 156, 0.04)';
       ctx.fillRect(bounds.left, midY, bounds.w / 2, bounds.h / 2);
 
-      // Grid lines at -1, -0.5, 0, +0.5, +1
       const ticks = [-1, -0.5, 0, 0.5, 1];
       for (let i = 0; i < ticks.length; i++) {
-        const t = ticks[i];
-        const ptH = vaToCanvas(t, 0, bounds);
-        const ptV = vaToCanvas(0, t, bounds);
-        const isZero = t === 0;
+        const tv = ticks[i];
+        const ptH = vaToCanvas(tv, 0, bounds);
+        const ptV = vaToCanvas(0, tv, bounds);
+        const isZero = tv === 0;
 
         ctx.strokeStyle = isZero ? 'rgba(126, 231, 255, 0.34)' : 'rgba(126, 231, 255, 0.1)';
         ctx.lineWidth = isZero ? 1.25 : 1;
 
-        // Vertical line
         ctx.beginPath();
         ctx.moveTo(ptH.x, bounds.top);
         ctx.lineTo(ptH.x, bounds.bottom);
         ctx.stroke();
 
-        // Horizontal line
         ctx.beginPath();
         ctx.moveTo(bounds.left, ptV.y);
         ctx.lineTo(bounds.right, ptV.y);
         ctx.stroke();
       }
 
-      // Outer border of plot area
       ctx.strokeStyle = 'rgba(126, 231, 255, 0.2)';
       ctx.lineWidth = 1;
       ctx.strokeRect(bounds.left, bounds.top, bounds.w, bounds.h);
 
-      // Axis titles & tick markers
       ctx.font = '500 10.5px "JetBrains Mono", ui-monospace, monospace';
       ctx.fillStyle = 'rgba(155, 183, 204, 0.72)';
 
-      // Valence axis labels (bottom)
       ctx.textAlign = 'left';
       ctx.fillText('−1.0', bounds.left, bounds.bottom + 16);
       ctx.textAlign = 'center';
@@ -1104,7 +2378,6 @@
       ctx.textAlign = 'right';
       ctx.fillText('+1.0', bounds.right, bounds.bottom + 16);
 
-      // Arousal axis labels (left / top)
       ctx.textAlign = 'right';
       ctx.fillText('+1', bounds.left - 8, bounds.top + 8);
       ctx.fillText('0', bounds.left - 8, midY + 4);
@@ -1118,7 +2391,6 @@
       ctx.fillText('AROUSAL (A)', 0, 0);
       ctx.restore();
 
-      // Subtle quadrant corner hints (compact labels on narrow viewports)
       const compact = width < 440;
       ctx.font = '400 ' + (compact ? '8.5px' : '9.5px') + ' "JetBrains Mono", ui-monospace, monospace';
       ctx.fillStyle = 'rgba(155, 183, 204, 0.36)';
@@ -1131,10 +2403,8 @@
       ctx.textAlign = 'right';
       ctx.fillText(compact ? '−A · +V' : 'LOW AROUSAL · PLEASANT', bounds.right - 8, bounds.bottom - 8);
 
-      // Draggable probe position
       const probe = vaToCanvas(state.v, state.a, bounds);
 
-      // Draw proximity links to top-3 nearest emotions
       for (let i = 2; i >= 0; i--) {
         const item = ranked[i];
         const ep = vaToCanvas(item.emotion.v, item.emotion.a, bounds);
@@ -1154,7 +2424,6 @@
         ctx.restore();
       }
 
-      // Draw emotion anchor dots & labels
       for (let i = 0; i < emotions.length; i++) {
         const em = emotions[i];
         const pt = vaToCanvas(em.v, em.a, bounds);
@@ -1162,9 +2431,8 @@
         const isNearest = rank === 0;
         const isTop3 = typeof rank === 'number';
 
-        // Reflect 3rd dimension (Dominance match) via anchor brightness & radius
         const domMatch = clamp(1 - Math.abs(state.d - em.d) / 2, 0, 1);
-        const dotR = (isNearest ? 5.8 : 3.2 + domMatch * 2.2);
+        const dotR = isNearest ? 5.8 : 3.2 + domMatch * 2.2;
         const dotAlpha = isNearest ? 1 : 0.34 + domMatch * 0.52;
 
         if (isNearest) {
@@ -1181,7 +2449,6 @@
           : 'rgba(182, 236, 255, ' + dotAlpha.toFixed(2) + ')';
         ctx.fill();
 
-        // Anchor label
         ctx.font = (isNearest ? '600 ' : '400 ') + (compact ? '10px' : '11.5px') + ' "JetBrains Mono", ui-monospace, monospace';
         const labelAlpha = isNearest ? 1 : isTop3 ? 0.88 : 0.45 + domMatch * 0.36;
         ctx.fillStyle = isNearest
@@ -1192,7 +2459,6 @@
         let ly = pt.y + em.oy;
         ctx.textAlign = em.align;
 
-        // Keep labels comfortably inside plot frame
         if (em.align === 'center') {
           lx = clamp(lx, bounds.left + 32, bounds.right - 32);
         } else if (em.align === 'left') {
@@ -1205,14 +2471,12 @@
         ctx.fillText(em.word, lx, ly);
       }
 
-      // Draw draggable probe point (size & brightness driven by Dominance D in [-1, 1])
-      const dNorm = (state.d + 1) / 2; // 0..1
-      const coreRadius = 6.5 + dNorm * 13.5; // 6.5px -> 20px
+      const dNorm = (state.d + 1) / 2;
+      const coreRadius = 6.5 + dNorm * 13.5;
       const haloRadius = 18 + dNorm * 38;
-      const lightness = Math.round(46 + dNorm * 44); // 46% -> 90%
+      const lightness = Math.round(46 + dNorm * 44);
       const haloAlpha = 0.2 + dNorm * 0.46;
 
-      // Ambient dominance halo
       const haloGrad = ctx.createRadialGradient(
         probe.x,
         probe.y,
@@ -1229,14 +2493,12 @@
       ctx.arc(probe.x, probe.y, haloRadius, 0, Math.PI * 2);
       ctx.fill();
 
-      // Subtle crosshair ring
       ctx.strokeStyle = 'rgba(236, 246, 255, ' + (0.38 + dNorm * 0.5).toFixed(2) + ')';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.arc(probe.x, probe.y, coreRadius + 3.5, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Core orb
       const orbGrad = ctx.createRadialGradient(
         probe.x - coreRadius * 0.28,
         probe.y - coreRadius * 0.28,
@@ -1254,7 +2516,6 @@
       ctx.arc(probe.x, probe.y, coreRadius, 0, Math.PI * 2);
       ctx.fill();
 
-      // Live floating pill label beside the draggable probe
       const pillText = top.emotion.word + '  (' + formatSigned(state.v, 2) + ', ' + formatSigned(state.a, 2) + ')';
       ctx.font = '600 11px "JetBrains Mono", ui-monospace, monospace';
       const textW = ctx.measureText(pillText).width;
@@ -1328,10 +2589,7 @@
 
     function getCanvasPoint(e) {
       const rect = canvas.getBoundingClientRect();
-      return {
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top
-      };
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
     }
 
     function updateFromPointer(e) {
@@ -1347,8 +2605,6 @@
       stopAnimation();
       const pt = getCanvasPoint(e);
       const bounds = getPlotBounds();
-
-      // Check if user clicked directly on an emotion anchor (outside the probe)
       const probe = vaToCanvas(state.v, state.a, bounds);
       const probeDist = Math.hypot(pt.x - probe.x, pt.y - probe.y);
 
@@ -1407,7 +2663,6 @@
     canvas.addEventListener('pointerup', endDrag);
     canvas.addEventListener('pointercancel', endDrag);
 
-    // Keyboard navigation on focused canvas
     canvas.addEventListener('keydown', function (e) {
       const step = e.shiftKey ? 0.02 : 0.06;
       let handled = true;
@@ -1426,14 +2681,12 @@
       }
     });
 
-    // Dominance slider
     domSlider.addEventListener('input', function () {
       stopAnimation();
       state.d = parseFloat(domSlider.value);
       render();
     });
 
-    // Preset chips
     presetButtons.forEach(function (btn) {
       btn.addEventListener('click', function () {
         const name = btn.getAttribute('data-emotion');
@@ -1460,10 +2713,11 @@
     }
 
     resize();
+    return { resize: resize };
   }
 
   /* ========================================================================
-     9. Interactive Demo 2: Simulated HR / SCL Exponential Recovery Curve
+     11. Interactive Demo B — Tab 2: Simulated HR / SCL Recovery Curve
      ======================================================================== */
 
   function initRecoveryDemo() {
@@ -1482,9 +2736,9 @@
     const targetOut = document.getElementById('rec-target-out');
     const t50Out = document.getElementById('rec-t50-out');
 
-    if (!canvas || !baselineSlider || !amplitudeSlider || !tauSlider) return;
+    if (!canvas || !baselineSlider || !amplitudeSlider || !tauSlider) return null;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return null;
 
     const presets = {
       hr: {
@@ -1550,8 +2804,6 @@
       const B = state.baseline;
       const A = state.amplitude;
       const tau = state.tau;
-      // Exponential recovery: y(t) = B + A * exp(-t / tau)
-      // Recovery to within 10% of peak amplitude: A * exp(-t90 / tau) = 0.10 * A => t90 = tau * ln(10)
       const t90 = tau * Math.LN10;
       const t50 = tau * Math.LN2;
       const peak = B + A;
@@ -1588,13 +2840,13 @@
       };
     }
 
-    function evalCurve(t, m) {
-      if (t < 0) return m.B;
-      return m.B + m.A * Math.exp(-t / m.tau);
+    function evalCurve(tVal, m) {
+      if (tVal < 0) return m.B;
+      return m.B + m.A * Math.exp(-tVal / m.tau);
     }
 
-    function tToX(t, f) {
-      return f.left + ((t - f.tMin) / (f.tMax - f.tMin)) * f.w;
+    function tToX(tVal, f) {
+      return f.left + ((tVal - f.tMin) / (f.tMax - f.tMin)) * f.w;
     }
 
     function yToPx(y, f) {
@@ -1634,19 +2886,17 @@
     function render() {
       const m = getMetrics();
       updateReadouts(m);
-      if (!width || !height) return;
+      if (!width || !height || width < 10 || height < 10) return;
 
       const cfg = presets[state.mode];
       const f = getPlotFrame(m);
 
       ctx.clearRect(0, 0, width, height);
 
-      // Pre-stimulus shaded zone (t < 0)
       const xZero = tToX(0, f);
       ctx.fillStyle = 'rgba(102, 132, 156, 0.075)';
       ctx.fillRect(f.left, f.top, xZero - f.left, f.h);
 
-      // Horizontal grid & Y ticks
       const yTickCount = 4;
       ctx.font = '400 10px "JetBrains Mono", ui-monospace, monospace';
       for (let i = 0; i <= yTickCount; i++) {
@@ -1666,35 +2916,32 @@
         ctx.fillText(yVal.toFixed(cfg.decimals === 2 ? 1 : 0), f.left - 8, py + 3.5);
       }
 
-      // Vertical grid & X ticks
       const tStep = chooseTimeStep(f.tMax);
-      for (let t = 0; t <= f.tMax; t += tStep) {
-        const px = tToX(t, f);
-        ctx.strokeStyle = t === 0 ? 'rgba(255, 189, 115, 0.45)' : 'rgba(126, 231, 255, 0.09)';
-        ctx.lineWidth = t === 0 ? 1.2 : 1;
+      for (let tv = 0; tv <= f.tMax; tv += tStep) {
+        const px = tToX(tv, f);
+        ctx.strokeStyle = tv === 0 ? 'rgba(255, 189, 115, 0.45)' : 'rgba(126, 231, 255, 0.09)';
+        ctx.lineWidth = tv === 0 ? 1.2 : 1;
         ctx.save();
-        if (t === 0) ctx.setLineDash([4, 4]);
+        if (tv === 0) ctx.setLineDash([4, 4]);
         ctx.beginPath();
         ctx.moveTo(px, f.top);
         ctx.lineTo(px, f.bottom);
         ctx.stroke();
         ctx.restore();
 
-        ctx.fillStyle = t === 0 ? '#FFBD73' : 'rgba(155, 183, 204, 0.72)';
+        ctx.fillStyle = tv === 0 ? '#FFBD73' : 'rgba(155, 183, 204, 0.72)';
         ctx.textAlign = 'center';
-        ctx.fillText(t + 's', px, f.bottom + 16);
+        ctx.fillText(tv + 's', px, f.bottom + 16);
       }
 
-      // Frame border
       ctx.strokeStyle = 'rgba(126, 231, 255, 0.2)';
       ctx.lineWidth = 1;
       ctx.strokeRect(f.left, f.top, f.w, f.h);
 
-      // Axis labels
-      ctx.font = '500 10.5px "JetBrains Mono", ui-monospace, monospace';
+      ctx.font = '500 10.5px "JetBrains Mono", ui-monospace, sans-serif';
       ctx.fillStyle = 'rgba(126, 231, 255, 0.84)';
       ctx.textAlign = 'center';
-      ctx.fillText('TIME AFTER STIMULUS (s)', f.left + f.w / 2, f.bottom + 32);
+      ctx.fillText(t('rec_x_axis'), f.left + f.w / 2, f.bottom + 32);
 
       ctx.save();
       ctx.translate(14, f.top + f.h / 2);
@@ -1703,7 +2950,6 @@
       ctx.fillText(cfg.yAxisLabel, 0, 0);
       ctx.restore();
 
-      // Baseline reference line y = B
       const yBasePx = yToPx(m.B, f);
       ctx.save();
       ctx.strokeStyle = 'rgba(155, 183, 204, 0.48)';
@@ -1715,7 +2961,6 @@
       ctx.stroke();
       ctx.restore();
 
-      // 90% recovery threshold line y = B + 0.10*A
       const y90Px = yToPx(m.y90, f);
       ctx.save();
       ctx.strokeStyle = 'rgba(69, 227, 196, 0.52)';
@@ -1727,7 +2972,6 @@
       ctx.stroke();
       ctx.restore();
 
-      // Small inline annotations for baseline & 90% target
       ctx.font = '400 9.5px "JetBrains Mono", ui-monospace, monospace';
       ctx.textAlign = 'right';
       ctx.fillStyle = 'rgba(69, 227, 196, 0.85)';
@@ -1735,7 +2979,6 @@
       ctx.fillStyle = 'rgba(155, 183, 204, 0.72)';
       ctx.fillText('Baseline B', f.right - 6, Math.min(f.bottom - 5, yBasePx + 12));
 
-      // Shaded area under exponential recovery curve down to baseline B
       const steps = 140;
       const fillGrad = ctx.createLinearGradient(0, yToPx(m.peak, f), 0, yBasePx);
       fillGrad.addColorStop(0, 'rgba(126, 231, 255, 0.28)');
@@ -1745,50 +2988,43 @@
       ctx.beginPath();
       ctx.moveTo(xZero, yBasePx);
       for (let i = 0; i <= steps; i++) {
-        const t = (i / steps) * f.tMax;
-        const px = tToX(t, f);
-        const py = yToPx(evalCurve(t, m), f);
-        ctx.lineTo(px, py);
+        const tv = (i / steps) * f.tMax;
+        ctx.lineTo(tToX(tv, f), yToPx(evalCurve(tv, m), f));
       }
       ctx.lineTo(f.right, yBasePx);
       ctx.closePath();
       ctx.fillStyle = fillGrad;
       ctx.fill();
 
-      // Draw pre-stimulus flat baseline segment + onset rise + recovery curve
       ctx.beginPath();
       ctx.moveTo(f.left, yBasePx);
       ctx.lineTo(xZero, yBasePx);
       ctx.lineTo(xZero, yToPx(m.peak, f));
       for (let i = 1; i <= steps; i++) {
-        const t = (i / steps) * f.tMax;
-        ctx.lineTo(tToX(t, f), yToPx(evalCurve(t, m), f));
+        const tv = (i / steps) * f.tMax;
+        ctx.lineTo(tToX(tv, f), yToPx(evalCurve(tv, m), f));
       }
 
-      // Soft outer glow stroke
       ctx.strokeStyle = 'rgba(126, 231, 255, 0.24)';
       ctx.lineWidth = 6;
       ctx.lineJoin = 'round';
       ctx.stroke();
 
-      // Crisp primary signal curve
       ctx.strokeStyle = '#7EE7FF';
       ctx.lineWidth = 2.2;
       ctx.stroke();
 
-      // Stimulus peak dot & label
       const peakPy = yToPx(m.peak, f);
       ctx.fillStyle = '#FFBD73';
       ctx.beginPath();
       ctx.arc(xZero, peakPy, 4.2, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.font = '500 9.5px "JetBrains Mono", ui-monospace, monospace';
+      ctx.font = '500 9.5px "JetBrains Mono", ui-monospace, sans-serif';
       ctx.textAlign = 'left';
       ctx.fillStyle = '#FFBD73';
-      ctx.fillText('Stimulus peak', xZero + 8, Math.max(f.top + 12, peakPy + 3));
+      ctx.fillText(t('rec_stim_peak'), xZero + 8, Math.max(f.top + 12, peakPy + 3));
 
-      // t90 vertical marker & highlighted point
       const x90 = tToX(m.t90, f);
       ctx.save();
       ctx.strokeStyle = 'rgba(69, 227, 196, 0.78)';
@@ -1800,7 +3036,6 @@
       ctx.stroke();
       ctx.restore();
 
-      // Glowing t90 target dot
       ctx.fillStyle = 'rgba(69, 227, 196, 0.26)';
       ctx.beginPath();
       ctx.arc(x90, y90Px, 11, 0, Math.PI * 2);
@@ -1811,7 +3046,6 @@
       ctx.arc(x90, y90Px, 4.8, 0, Math.PI * 2);
       ctx.fill();
 
-      // t90 callout badge
       const t90Badge = 't₉₀ = ' + m.t90.toFixed(2) + 's';
       ctx.font = '600 10.5px "JetBrains Mono", ui-monospace, monospace';
       const badgeW = ctx.measureText(t90Badge).width + 14;
@@ -1830,7 +3064,6 @@
       ctx.textAlign = 'center';
       ctx.fillText(t90Badge, badgeX + badgeW / 2, badgeY + 14.5);
 
-      // Interactive hover crosshair inspection
       if (state.hoverT !== null) {
         const ht = clamp(state.hoverT, f.tMin, f.tMax);
         const hx = tToX(ht, f);
@@ -1851,8 +3084,8 @@
         ctx.fill();
 
         const tipLine1 = 't = ' + ht.toFixed(1) + 's · ' + hyVal.toFixed(cfg.decimals) + ' ' + cfg.unit;
-        const tipLine2 = ht < 0 ? 'Pre-stimulus baseline' : pctRec.toFixed(1) + '% recovered';
-        ctx.font = '500 10px "JetBrains Mono", ui-monospace, monospace';
+        const tipLine2 = ht < 0 ? t('rec_pre_stim') : pctRec.toFixed(1) + t('rec_pct_suffix');
+        ctx.font = '500 10px "JetBrains Mono", ui-monospace, sans-serif';
         const tipW = Math.max(ctx.measureText(tipLine1).width, ctx.measureText(tipLine2).width) + 16;
         const tipH = 36;
         let tipX = hx + 12;
@@ -1931,8 +3164,82 @@
       window.addEventListener('resize', resize);
     }
 
+    onLangChange(function () {
+      render();
+    });
+
     applyMode('hr');
     resize();
+    return { resize: resize };
+  }
+
+  /* ========================================================================
+     12. Demo B Tab Switcher ("More toys")
+     ======================================================================== */
+
+  function initToyTabs(controllers) {
+    const tabs = Array.from(document.querySelectorAll('.toy-tab[data-toy-tab]'));
+    if (!tabs.length) return;
+
+    function selectTab(tabName, shouldFocus) {
+      tabs.forEach(function (btn) {
+        const active = btn.getAttribute('data-toy-tab') === tabName;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        btn.setAttribute('tabindex', active ? '0' : '-1');
+        const panelId = btn.getAttribute('aria-controls');
+        const panel = panelId ? document.getElementById(panelId) : null;
+        if (panel) {
+          panel.hidden = !active;
+        }
+        if (active && shouldFocus) {
+          btn.focus();
+        }
+      });
+
+      // Re-measure & redraw the newly visible canvas on next frame
+      const ctrl = controllers[tabName];
+      if (ctrl && typeof ctrl.resize === 'function') {
+        window.requestAnimationFrame(function () {
+          ctrl.resize();
+        });
+      }
+    }
+
+    tabs.forEach(function (btn, idx) {
+      btn.addEventListener('click', function () {
+        const name = btn.getAttribute('data-toy-tab');
+        if (name) selectTab(name, false);
+      });
+
+      btn.addEventListener('keydown', function (e) {
+        let nextIdx = -1;
+        if (e.key === 'ArrowRight') {
+          nextIdx = (idx + 1) % tabs.length;
+        } else if (e.key === 'ArrowLeft') {
+          nextIdx = (idx - 1 + tabs.length) % tabs.length;
+        } else if (e.key === 'Home') {
+          nextIdx = 0;
+        } else if (e.key === 'End') {
+          nextIdx = tabs.length - 1;
+        }
+
+        if (nextIdx !== -1) {
+          e.preventDefault();
+          const nextName = tabs[nextIdx].getAttribute('data-toy-tab');
+          if (nextName) selectTab(nextName, true);
+        }
+      });
+    });
+
+    // Ensure initial roving tabindex matches initial active tab
+    const initialActive = tabs.find(function (btn) {
+      return btn.getAttribute('aria-selected') === 'true';
+    }) || tabs[0];
+    if (initialActive) {
+      const initialName = initialActive.getAttribute('data-toy-tab');
+      if (initialName) selectTab(initialName, false);
+    }
   }
 
   /* ========================================================================
@@ -1940,6 +3247,7 @@
      ======================================================================== */
 
   function bootstrap() {
+    initLanguageToggle();
     initNavigation();
     initScrollReveal();
     initTypingEffect();
@@ -1947,8 +3255,16 @@
     initParticleBackground();
     initHeroScope();
     initTiltCards();
-    initVADDemo();
-    initRecoveryDemo();
+    initLeakageDemo();
+
+    const vadCtrl = initVADDemo();
+    const recCtrl = initRecoveryDemo();
+    initToyTabs({
+      vad: vadCtrl,
+      recovery: recCtrl
+    });
+
+    applyLanguage('zh');
   }
 
   if (document.readyState === 'loading') {

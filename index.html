@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="ky — amor fati. Master's student at Shibaura Institute of Technology researching semantic evaluation of emotion, physiological signals, and research data platforms.">
+  <meta name="description" content="ky — 芝浦工业大学硕士研究生。研究心率、皮肤电导与脑电等生理信号究竟反映情绪还是刺激本身，并构建开源科研数据工具。">
   <meta name="theme-color" content="#040a14">
   <title>ky — amor fati</title>
 
@@ -27,7 +27,7 @@
   <script src="main.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <a class="skip-link" href="#main-content" data-i18n="skip_link">跳至主要内容</a>
 
   <!-- Ambient interactive particle field & cursor glow -->
   <canvas id="bg-particles" aria-hidden="true"></canvas>
@@ -38,23 +38,25 @@
   <header class="site-header" id="site-header">
     <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
     <div class="container nav-inner">
-      <a href="#hero" class="brand" aria-label="ky home">
+      <a href="#hero" class="brand" aria-label="ky 首页" data-i18n-aria="aria_brand_home">
         <span class="brand-dot" aria-hidden="true"></span>
         <span class="brand-name">ky</span>
         <span class="brand-sep" aria-hidden="true">/</span>
         <span class="brand-tag">amor fati</span>
       </a>
 
-      <nav class="nav-links" aria-label="Primary navigation">
-        <a href="#about" class="nav-link" data-section="about">About</a>
-        <a href="#projects" class="nav-link" data-section="projects">Projects</a>
-        <a href="#lab" class="nav-link" data-section="lab">Interactive Lab</a>
+      <nav class="nav-links" aria-label="主导航" data-i18n-aria="aria_primary_nav">
+        <a href="#about" class="nav-link" data-section="about" data-i18n="nav_about">关于</a>
+        <a href="#research" class="nav-link" data-section="research" data-i18n="nav_research">研究</a>
+        <a href="#projects" class="nav-link" data-section="projects" data-i18n="nav_projects">项目</a>
+        <a href="#lab" class="nav-link" data-section="lab" data-i18n="nav_lab">互动实验</a>
         <a
           href="https://github.com/kyzzz22"
           class="nav-github"
           target="_blank"
           rel="noopener noreferrer"
-          aria-label="GitHub profile kyzzz22"
+          aria-label="GitHub 主页 kyzzz22"
+          data-i18n-aria="aria_github_profile"
         >
           <svg class="icon-gh" viewBox="0 0 24 24" aria-hidden="true">
             <path fill="currentColor" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/>
@@ -63,24 +65,34 @@
         </a>
       </nav>
 
-      <button
-        type="button"
-        class="nav-toggle"
-        id="nav-toggle"
-        aria-label="Toggle navigation menu"
-        aria-expanded="false"
-        aria-controls="mobile-nav"
-      >
-        <span></span>
-        <span></span>
-        <span></span>
-      </button>
+      <div class="nav-right-controls">
+        <div class="lang-toggle" role="group" aria-label="切换语言" data-i18n-aria="aria_lang_switch">
+          <button type="button" class="lang-btn is-active" data-lang="zh" aria-pressed="true">中文</button>
+          <span class="lang-sep" aria-hidden="true">/</span>
+          <button type="button" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+        </div>
+
+        <button
+          type="button"
+          class="nav-toggle"
+          id="nav-toggle"
+          aria-label="展开或收起导航菜单"
+          data-i18n-aria="aria_nav_toggle"
+          aria-expanded="false"
+          aria-controls="mobile-nav"
+        >
+          <span></span>
+          <span></span>
+          <span></span>
+        </button>
+      </div>
     </div>
 
     <div class="mobile-nav" id="mobile-nav" hidden>
-      <a href="#about" class="mobile-nav-link">About</a>
-      <a href="#projects" class="mobile-nav-link">Projects</a>
-      <a href="#lab" class="mobile-nav-link">Interactive Lab</a>
+      <a href="#about" class="mobile-nav-link" data-i18n="nav_about">关于</a>
+      <a href="#research" class="mobile-nav-link" data-i18n="nav_research">研究</a>
+      <a href="#projects" class="mobile-nav-link" data-i18n="nav_projects">项目</a>
+      <a href="#lab" class="mobile-nav-link" data-i18n="nav_lab">互动实验</a>
       <a
         href="https://github.com/kyzzz22"
         class="mobile-nav-link mobile-nav-gh"
@@ -92,43 +104,45 @@
     </div>
   </header>
 
-  <main id="main-content">
+  <main id="main-content" tabindex="-1">
     <!-- Hero Section -->
     <section id="hero" class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
           <div class="eyebrow reveal">
             <span class="pulse-dot" aria-hidden="true"></span>
-            <span>Shibaura Institute of Technology · MSc Year 1 · Japan</span>
+            <span data-i18n="hero_eyebrow">芝浦工业大学 · 硕士一年级 · 日本</span>
           </div>
 
           <div class="hero-heading-group reveal">
             <h1 class="hero-title">ky</h1>
-            <p class="hero-tagline">amor fati</p>
+            <span class="hero-motto">amor fati</span>
           </div>
 
-          <div class="hero-typing-wrap reveal" aria-live="polite">
+          <p class="hero-tagline reveal" data-i18n="hero_tagline">
+            身体信号读到的是情绪，还是正在看的电影？
+          </p>
+
+          <div class="hero-typing-wrap reveal">
             <span class="prompt-prefix" aria-hidden="true">&gt;</span>
-            <span id="typing-text" class="typing-text">semantic evaluation of emotion &amp; physiological signals</span>
+            <span id="typing-text" class="typing-text" aria-hidden="true">把“刺激信息”与“情绪信息”拆开检验</span>
+            <span class="sr-only" data-i18n="typing_fallback">检验生理信号究竟反映情绪，还是刺激本身</span>
             <span class="typing-cursor" aria-hidden="true"></span>
           </div>
 
-          <p class="hero-summary reveal">
-            Exploring how subjective emotional experience aligns with physiological dynamics —
-            from <strong>Valence–Arousal–Dominance (VAD)</strong> semantics and
-            <strong>HR/SCL recovery trajectories</strong> to <strong>EEG hyperscanning</strong> —
-            and building end-to-end research data tools to support empirical workflows.
+          <p class="hero-summary reveal" data-i18n-html="hero_summary">
+            在公开的情绪影片数据集里，看似能从<strong>心率</strong>、<strong>皮肤电导</strong>和<strong>脑电</strong>“读出情绪”的分类器（根据信号自动分类的算法），往往只是认出了正在播放的是哪段影片。我的研究聚焦于建立把“刺激信息”与“情绪信息”拆分开的检验流程，并开发支撑实验全流程的开源数据工具。
           </p>
 
           <div class="hero-actions reveal">
-            <a href="#lab" class="btn btn-primary">
-              <span>Explore Interactive Lab</span>
+            <a href="#research" class="btn btn-primary">
+              <span data-i18n="hero_cta_research">了解这项研究</span>
               <svg class="btn-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                 <path d="M4.5 10h11m0 0-4-4m4 4-4 4" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </a>
-            <a href="#projects" class="btn btn-secondary">
-              <span>View Projects</span>
+            <a href="#lab" class="btn btn-secondary">
+              <span data-i18n="hero_cta_lab">试玩泄漏模拟</span>
             </a>
             <a
               href="https://github.com/kyzzz22"
@@ -143,14 +157,14 @@
         </div>
 
         <!-- Subtle telemetry card reinforcing research domain -->
-        <aside class="hero-telemetry reveal" aria-label="Research domain overview">
+        <aside class="hero-telemetry reveal" aria-label="研究领域示意面板" data-i18n-aria="aria_hero_telemetry">
           <div class="telemetry-card glass-panel">
             <div class="telemetry-header">
               <div class="telemetry-dots" aria-hidden="true">
                 <span></span><span></span><span></span>
               </div>
-              <span class="telemetry-title">signal.scope // live preview</span>
-              <span class="telemetry-status">ONLINE</span>
+              <span class="telemetry-title" data-i18n="hero_scope_title">signal.scope // 波形示意</span>
+              <span class="sim-badge telemetry-sim-badge" data-i18n="hero_sim_badge">模拟示意 · 非研究数据</span>
             </div>
 
             <div class="telemetry-wave-box">
@@ -164,27 +178,27 @@
 
             <div class="telemetry-metrics">
               <div class="telemetry-metric">
-                <span class="metric-k">MODEL</span>
+                <span class="metric-k" data-i18n="metric_k_split">CONTROL</span>
+                <span class="metric-v" data-i18n="metric_v_split">整段影片留出</span>
+              </div>
+              <div class="telemetry-metric">
+                <span class="metric-k" data-i18n="metric_k_space">MODEL</span>
                 <span class="metric-v">VAD ∈ [-1, 1]³</span>
               </div>
               <div class="telemetry-metric">
-                <span class="metric-k">DYNAMICS</span>
-                <span class="metric-v">t₉₀ = τ·ln(10)</span>
-              </div>
-              <div class="telemetry-metric">
-                <span class="metric-k">STACK</span>
-                <span class="metric-v">Design → Viz</span>
+                <span class="metric-k" data-i18n="metric_k_stack">STACK</span>
+                <span class="metric-v" data-i18n="metric_v_stack">设计 → 可视化</span>
               </div>
             </div>
 
             <div class="telemetry-footer">
-              <span class="field-hint">Field: hover to repel · hold click to attract</span>
+              <span class="field-hint" data-i18n="field_hint">背景粒子：悬停推开 · 按住吸引</span>
             </div>
           </div>
         </aside>
       </div>
 
-      <a href="#about" class="scroll-cue" aria-label="Scroll to About section">
+      <a href="#about" class="scroll-cue" aria-label="滚动至关于部分" data-i18n-aria="aria_scroll_about">
         <span class="scroll-cue-line" aria-hidden="true"></span>
         <span class="scroll-cue-text">scroll</span>
       </a>
@@ -194,10 +208,10 @@
     <section id="about" class="section">
       <div class="container">
         <header class="section-header reveal">
-          <span class="section-index">01 // ABOUT</span>
-          <h2 class="section-title">Research &amp; Engineering Focus</h2>
-          <p class="section-lead">
-            Bridging affective psychology, biosignal measurement, and reproducible software infrastructure.
+          <span class="section-index" data-i18n="about_index">01 // 关于</span>
+          <h2 class="section-title" data-i18n="about_title">研究与工程方向</h2>
+          <p class="section-lead" data-i18n="about_lead">
+            连接情感心理学、生理信号测量与可复现的科研软件工具。
           </p>
         </header>
 
@@ -210,12 +224,11 @@
                   <path d="M6 10.5v5.5c0 1.66 2.69 3 6 3s6-1.34 6-3v-5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
                 </svg>
               </div>
-              <span class="card-badge">MSc · Year 1</span>
+              <span class="card-badge" data-i18n="about_c1_badge">硕士 · 一年级</span>
             </div>
-            <h3>Shibaura Institute of Technology</h3>
-            <p>
-              First-year Master's student at Shibaura Institute of Technology, Japan.
-              Focused on empirical study design and quantitative modeling of human affective states.
+            <h3 data-i18n="about_c1_title">芝浦工业大学</h3>
+            <p data-i18n="about_c1_desc">
+              日本芝浦工业大学硕士一年级学生，关注实证实验设计与人类情绪状态的定量建模。
             </p>
           </article>
 
@@ -226,12 +239,11 @@
                   <path d="M3 12h3.5l2.2-6 3.6 12 2.4-7.5L16.8 12H21" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
               </div>
-              <span class="card-badge">Affect × Biosignals</span>
+              <span class="card-badge" data-i18n="about_c2_badge">情绪 × 生理信号</span>
             </div>
-            <h3>Emotion &amp; Physiology Research</h3>
-            <p>
-              Investigating semantic evaluation of emotion alongside subjective experience and physiological signals:
-              <strong>VAD</strong> representations, <strong>HR/SCL recovery trajectories</strong>, and <strong>EEG hyperscanning</strong>.
+            <h3 data-i18n="about_c2_title">情绪与生理信号研究</h3>
+            <p data-i18n-html="about_c2_desc">
+              研究情绪词语义、主观情绪评分与生理信号之间的关系，涵盖 <strong>VAD 情绪三维模型</strong>、<strong>心率/皮肤电导恢复曲线</strong>及跨数据集的生理情绪检验。
             </p>
           </article>
 
@@ -245,19 +257,228 @@
                   <path d="M12 9v3m0 0H6.5v3m5.5-3h5.5v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
               </div>
-              <span class="card-badge">End-to-End</span>
+              <span class="card-badge" data-i18n="about_c3_badge">全流程</span>
             </div>
-            <h3>Research Data Platforms</h3>
-            <p>
-              Designing and building reliable research data tooling across the complete experimental lifecycle:
+            <h3 data-i18n="about_c3_title">科研数据平台</h3>
+            <p data-i18n="about_c3_desc">
+              设计与构建覆盖完整实验生命周期的可靠科研数据基础设施：
             </p>
-            <ol class="pipeline-list" aria-label="Research data pipeline stages">
-              <li><span>Design</span></li>
-              <li><span>Collection</span></li>
-              <li><span>Storage</span></li>
-              <li><span>Analysis</span></li>
-              <li><span>Visualization</span></li>
+            <ol class="pipeline-list" aria-label="科研数据流程阶段" data-i18n-aria="aria_pipeline_stages">
+              <li><span data-i18n="pipe_1">设计</span></li>
+              <li><span data-i18n="pipe_2">采集</span></li>
+              <li><span data-i18n="pipe_3">存储</span></li>
+              <li><span data-i18n="pipe_4">分析</span></li>
+              <li><span data-i18n="pipe_5">可视化</span></li>
             </ol>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- NEW Section: Research -->
+    <section id="research" class="section">
+      <div class="container">
+        <header class="section-header reveal">
+          <span class="section-index" data-i18n="res_index">02 // 研究</span>
+          <h2 class="section-title" data-i18n="res_title">我在研究什么？</h2>
+          <p class="section-lead" data-i18n="res_lead">
+            先说目前现状，再展开原因——尽量用大白话讲清楚。
+          </p>
+        </header>
+
+        <!-- Headline Question + Plain-Language Answer -->
+        <article class="research-thesis glass-panel reveal">
+          <div class="thesis-kicker-row">
+            <span class="demo-kicker" data-i18n="res_q_kicker">核心问题</span>
+            <span class="thesis-tag" data-i18n="res_conclusion_first">先看现状</span>
+          </div>
+
+          <h3 class="thesis-question" data-i18n="res_headline_q">
+            生理信号（心率、皮肤电导、脑电）究竟能判断一个人感受到什么情绪，还是只能判断他当时正在看什么？
+          </h3>
+
+          <p class="jargon-gloss" data-i18n-html="res_jargon_gloss">
+            <strong>术语说明：</strong>分类器（classifier）指根据输入信号自动判断类别的算法；皮肤电导（SCL）指微弱出汗引起的皮肤导电变化；脑电（EEG）指在头皮记录到的脑电波；随机猜测水平（chance level）指表现与盲猜无异。
+          </p>
+
+          <div class="thesis-answer">
+            <div class="thesis-answer-label" data-i18n="res_answer_label">目前的直白回答</div>
+            <p data-i18n-html="res_answer_body">
+              在多个公开数据集（DEAP、DREAMER、AMIGOS、ECSMP 等）中，一个看似能从身体信号“读出情绪”的分类器，其实大多是在读取<strong>刺激本身</strong>（正在播放的是哪段影片）——一旦妥善隔离同一段影片和同一个人，真正属于情绪的信号就会跌回随机猜测水平。因此，这项研究的贡献是一套把“刺激信息”与“情绪信息”严谨分离的检验流程，外加一张诚实标出公开数据能说什么、不能说什么的地图。
+            </p>
+          </div>
+
+          <div class="thesis-actions">
+            <a href="#lab" class="thesis-jump-link">
+              <span data-i18n="res_jump_demo">去下方互动实验亲眼看“分类器为什么会骗过你”</span>
+              <span aria-hidden="true">↓</span>
+            </a>
+          </div>
+        </article>
+
+        <!-- Three Research Lines -->
+        <div class="research-subblock reveal">
+          <div class="subblock-header">
+            <span class="subblock-kicker" data-i18n="res_lines_kicker">三条并进线索</span>
+            <h3 class="subblock-title" data-i18n="res_lines_title">拆解这个问题的三个角度</h3>
+          </div>
+
+          <div class="research-lines-grid">
+            <!-- Line 1 -->
+            <article class="research-line-card glass-panel">
+              <div class="line-card-head">
+                <span class="line-num">01</span>
+                <h4 data-i18n="res_l1_title">词义 vs. 真实体验</h4>
+              </div>
+              <dl class="line-dl">
+                <div class="line-row">
+                  <dt data-i18n="lbl_question">问题</dt>
+                  <dd data-i18n="res_l1_q">
+                    情绪词典（NRC-VAD，人工评出的三维词义坐标：愉悦度 Valence、唤醒度 Arousal、支配度 Dominance）里的词坐标，与人们看完影片后对自身感受的打分一致吗？
+                  </dd>
+                </div>
+                <div class="line-row">
+                  <dt data-i18n="lbl_how">做法</dt>
+                  <dd data-i18n="res_l1_how">
+                    跨数据集比对 NRC-VAD 情绪词三维坐标与人们看完影片后的感受评分。
+                  </dd>
+                </div>
+                <div class="line-row line-row-status">
+                  <dt data-i18n="lbl_status">目前进展</dt>
+                  <dd data-i18n="res_l1_status">
+                    愉悦度与唤醒度跨数据集高度吻合；支配度不稳定——在其中一个数据集里表现得像唤醒度，提示人们对“支配度”量表的理解可能并不一致。
+                  </dd>
+                </div>
+              </dl>
+            </article>
+
+            <!-- Line 2 -->
+            <article class="research-line-card glass-panel">
+              <div class="line-card-head">
+                <span class="line-num">02</span>
+                <h4 data-i18n="res_l2_title">刺激后的生理恢复</h4>
+              </div>
+              <dl class="line-dl">
+                <div class="line-row">
+                  <dt data-i18n="lbl_question">问题</dt>
+                  <dd data-i18n="res_l2_q">
+                    看完一段吓人的影片后，心率（HR）和皮肤电导（SCL）如何回落回静息基线？这种恢复快慢是不是稳定的个人特征？
+                  </dd>
+                </div>
+                <div class="line-row">
+                  <dt data-i18n="lbl_how">做法</dt>
+                  <dd data-i18n="res_l2_how">
+                    结合时间变化过程与个人基线，观察刺激后心率与皮肤电导的反应幅度及回落速度。
+                  </dd>
+                </div>
+                <div class="line-row line-row-status">
+                  <dt data-i18n="lbl_status">目前进展</dt>
+                  <dd data-i18n="res_l2_status">
+                    一个人受刺激时的反应幅度可以稳定重复，但恢复速度目前并未表现出稳定的个人特征。
+                  </dd>
+                </div>
+              </dl>
+            </article>
+
+            <!-- Line 3 -->
+            <article class="research-line-card glass-panel">
+              <div class="line-card-head">
+                <span class="line-num">03</span>
+                <h4 data-i18n="res_l3_title">生理与情绪模型</h4>
+              </div>
+              <dl class="line-dl">
+                <div class="line-row">
+                  <dt data-i18n="lbl_question">问题</dt>
+                  <dd data-i18n="res_l3_q">
+                    身体信号中，是否存在任何能跨不同人、不同刺激影片和不同数据集稳定存活下来的情绪结构？
+                  </dd>
+                </div>
+                <div class="line-row">
+                  <dt data-i18n="lbl_how">做法</dt>
+                  <dd data-i18n="res_l3_how">
+                    在四个数据集上采用更严格的控制（妥善处理同一影片与同一人），检验身体信号中是否存在稳定结构。
+                  </dd>
+                </div>
+                <div class="line-row line-row-status">
+                  <dt data-i18n="lbl_status">目前进展</dt>
+                  <dd data-i18n="res_l3_status">
+                    就愉悦度与唤醒度而言，四个数据集的结果均处于随机猜测水平；更严格控制下阳性发现会缩小或消失，阴性结果同样作为研究结果报告。
+                  </dd>
+                </div>
+              </dl>
+            </article>
+          </div>
+        </div>
+
+        <!-- "How the question changed" Timeline -->
+        <div class="research-timeline-panel glass-panel reveal">
+          <div class="subblock-header">
+            <span class="subblock-kicker" data-i18n="res_tl_kicker">为什么会走到这里</span>
+            <h3 class="subblock-title" data-i18n="res_tl_title">研究问题是如何演变的</h3>
+          </div>
+
+          <ol class="timeline-list">
+            <li class="timeline-step">
+              <span class="timeline-dot" aria-hidden="true">1</span>
+              <p data-i18n-html="res_tl_1">
+                从“车内环境与舒适度”出发——<strong>因为</strong>范围过于宽泛，<strong>所以</strong>收窄到情绪词词义与真实体验的对比。
+              </p>
+            </li>
+            <li class="timeline-step">
+              <span class="timeline-dot" aria-hidden="true">2</span>
+              <p data-i18n-html="res_tl_2">
+                <strong>因为</strong>静态评分信号偏弱，<strong>所以</strong>转向时间变化过程与个人基线。
+              </p>
+            </li>
+            <li class="timeline-step">
+              <span class="timeline-dot" aria-hidden="true">3</span>
+              <p data-i18n-html="res_tl_3">
+                加入实验室的“生理与情绪模型”研究主线。
+              </p>
+            </li>
+            <li class="timeline-step">
+              <span class="timeline-dot" aria-hidden="true">4</span>
+              <p data-i18n-html="res_tl_4">
+                检验身体信号反映的究竟是“情绪”还是“影片”。
+              </p>
+            </li>
+            <li class="timeline-step">
+              <span class="timeline-dot" aria-hidden="true">5</span>
+              <p data-i18n-html="res_tl_5">
+                <strong>因为</strong>发现信号主要来自影片本身，<strong>所以</strong>研究主张转为建立一套分离流程。
+              </p>
+            </li>
+          </ol>
+
+          <p class="timeline-footnote" data-i18n="res_tl_note">
+            被放弃的分支同样保留在案。
+          </p>
+        </div>
+
+        <!-- Principles & Status Row -->
+        <div class="research-meta-grid reveal">
+          <article class="principles-card glass-panel">
+            <span class="subblock-kicker" data-i18n="res_princ_kicker">研究底线</span>
+            <h3 class="meta-card-title" data-i18n="res_princ_title">三条工作原则</h3>
+            <ul class="principles-list">
+              <li data-i18n-html="res_princ_1">
+                <strong>先预注册检验，再看数据</strong>：看结果之前先定死拆分规则与判断标准，不事后挑好结果。
+              </li>
+              <li data-i18n-html="res_princ_2">
+                <strong>如实报告阴性结果</strong>：表现落回随机猜测水平同样是有价值的研究发现，不隐藏。
+              </li>
+              <li data-i18n-html="res_princ_3">
+                <strong>每条陈述可追溯到源文件</strong>：每一项说法都有对应的源文件作为依据。
+              </li>
+            </ul>
+          </article>
+
+          <article class="status-card glass-panel">
+            <span class="status-pill" data-i18n="res_status_pill">研究进行中</span>
+            <h3 class="meta-card-title" data-i18n="res_status_title">当前状态说明</h3>
+            <p class="status-main" data-i18n="res_status_body">
+              硕士论文进行中。此处展示的均为阶段性研究进展，尚未经过同行评审。
+            </p>
           </article>
         </div>
       </div>
@@ -267,10 +488,10 @@
     <section id="projects" class="section">
       <div class="container">
         <header class="section-header reveal">
-          <span class="section-index">02 // PROJECTS</span>
-          <h2 class="section-title">Selected Open-Source Work</h2>
-          <p class="section-lead">
-            Systems for physiological data management, local-first experimentation, image tooling, and visual accessibility.
+          <span class="section-index" data-i18n="proj_index">03 // 项目</span>
+          <h2 class="section-title" data-i18n="proj_title">开源软件与工具</h2>
+          <p class="section-lead" data-i18n="proj_lead">
+            覆盖生理数据管理、离线优先实验流程、图像分层处理与视觉无障碍的开源项目。
           </p>
         </header>
 
@@ -294,9 +515,8 @@
               <span class="project-arrow" aria-hidden="true">↗</span>
             </div>
             <h3 class="project-name">physioflow-biodb-platform</h3>
-            <p class="project-desc">
-              Research data platform uniting <strong>VictoriaMetrics</strong>, <strong>MongoDB</strong>, and
-              <strong>PostgreSQL</strong> behind a unified LAN web UI for high-frequency biosignals, experiment metadata, and structured datasets.
+            <p class="project-desc" data-i18n-html="proj_1_desc">
+              科研数据平台：将 <strong>VictoriaMetrics</strong>、<strong>MongoDB</strong> 与 <strong>PostgreSQL</strong> 统一在局域网 Web 界面背后，管理高频生理信号、实验元数据与结构化数据集。
             </p>
             <div class="project-tags">
               <span>VictoriaMetrics</span>
@@ -327,9 +547,8 @@
               <span class="project-arrow" aria-hidden="true">↗</span>
             </div>
             <h3 class="project-name">physioflow-app</h3>
-            <p class="project-desc">
-              Local-first visual experiment workflow system built for behavioral &amp; physiological research —
-              authoring, orchestrating, and inspecting structured multi-stage protocols with full offline reliability.
+            <p class="project-desc" data-i18n="proj_2_desc">
+              面向行为与生理研究的本地优先可视化实验编排系统——在完全离线环境下编写、调度并检查多阶段实验协议。
             </p>
             <div class="project-tags">
               <span>Local-First</span>
@@ -359,9 +578,8 @@
               <span class="project-arrow" aria-hidden="true">↗</span>
             </div>
             <h3 class="project-name">printmaking-helper</h3>
-            <p class="project-desc">
-              Photo-to-woodcut studio supporting independent black and color plates,
-              automatic person color protection, and interactive manual region editing for clean layer separation.
+            <p class="project-desc" data-i18n="proj_3_desc">
+              照片转分色版画图像处理工具，支持独立黑版与色版生成、人物色彩自动保护以及交互式手动区域修补。
             </p>
             <div class="project-tags">
               <span>Photo-to-Woodcut</span>
@@ -390,9 +608,8 @@
               <span class="project-arrow" aria-hidden="true">↗</span>
             </div>
             <h3 class="project-name">ColorSight-Corrector</h3>
-            <p class="project-desc">
-              Chrome extension for color vision deficiency applying real-time CSS color-matrix filters
-              across web pages with smoothly adjustable correction intensity.
+            <p class="project-desc" data-i18n="proj_4_desc">
+              面向色觉障碍用户的 Chrome 浏览器扩展，通过实时 CSS 色彩矩阵滤镜平滑调节网页色彩补偿强度。
             </p>
             <div class="project-tags">
               <span>Chrome Extension</span>
@@ -406,171 +623,342 @@
       </div>
     </section>
 
-    <!-- Interactive Demos Section -->
+    <!-- Interactive Lab Section (Two honestly labelled simulation modules) -->
     <section id="lab" class="section">
       <div class="container">
         <header class="section-header reveal">
-          <span class="section-index">03 // INTERACTIVE LAB</span>
-          <h2 class="section-title">Affective &amp; Physiological Models</h2>
-          <p class="section-lead">
-            Two live browser experiments illustrating dimensional emotion semantics and post-stimulus autonomic recovery.
+          <span class="section-index" data-i18n="lab_index">04 // 互动实验</span>
+          <h2 class="section-title" data-i18n="lab_title">互动原理模拟</h2>
+          <p class="section-lead" data-i18n="lab_lead">
+            两个浏览器实时模拟演示：先用真实分类器看清“刺激泄漏”如何骗过评估，再在辅助沙盒中体验情绪维度与生理恢复曲线。
           </p>
         </header>
 
         <div class="demos-stack">
-          <!-- Demo 1: Emotion in VAD Space -->
-          <article class="demo-module glass-panel reveal" aria-labelledby="vad-demo-title">
+          <!-- Demo A: Why a classifier can fool you -->
+          <article class="demo-module demo-featured glass-panel reveal" aria-labelledby="leakage-demo-title">
             <div class="demo-header">
-              <div>
-                <span class="demo-kicker">DEMO 01 · DIMENSIONAL AFFECT</span>
-                <h3 id="vad-demo-title" class="demo-title">Emotion in VAD Space</h3>
+              <div class="demo-title-col">
+                <div class="demo-kicker-row">
+                  <span class="demo-kicker" data-i18n="demoA_kicker">演示 01 · 核心机制</span>
+                  <span class="sim-badge" data-i18n="sim_badge">模拟演示 — 仅供原理说明，非研究数据</span>
+                </div>
+                <h3 id="leakage-demo-title" class="demo-title" data-i18n="demoA_title">为什么分类器会骗过你</h3>
               </div>
-              <p class="demo-subtitle">
-                Drag the point across Valence × Arousal, and slide Dominance to adjust point size, brightness, and 3D semantic proximity.
+              <p class="demo-subtitle" data-i18n-html="demoA_subtitle">
+                模拟 <code>影片 × 被试</code> 试次：每段影片有独特的刺激信号模式，但情绪标签本身<strong>没有任何额外真实效应</strong>。浏览器实时训练逻辑回归分类器并经多轮平均。
               </p>
             </div>
 
-            <div class="demo-body demo-body-vad">
-              <div class="canvas-stage vad-stage">
-                <canvas
-                  id="vad-canvas"
-                  tabindex="0"
-                  role="application"
-                  aria-label="Interactive 2D Valence by Arousal emotion space. Drag with pointer or use arrow keys to move the point."
-                ></canvas>
-                <div class="canvas-hint">Drag point · Click any word · Arrow keys supported</div>
+            <div class="demo-body demo-body-leakage">
+              <!-- Left Stage: Dual Live Accuracy Bars + Trial Matrix Canvas -->
+              <div class="leakage-stage">
+                <div class="acc-compare-card">
+                  <div class="acc-compare-head">
+                    <span class="acc-compare-title" data-i18n="demoA_bars_title">实时模拟准确率 vs. 随机猜测线（50%）</span>
+                    <span class="acc-runs-meta" id="leak-runs-meta">20 轮重复平均</span>
+                  </div>
+
+                  <div class="acc-bars-area">
+                    <div class="chance-rule" aria-hidden="true">
+                      <span class="chance-label" data-i18n="demoA_chance_lbl">50% 随机猜测</span>
+                    </div>
+
+                    <div class="acc-row is-highlighted" id="leak-row-leaky">
+                      <div class="acc-row-top">
+                        <span class="acc-row-name" data-i18n="demoA_opt_leaky">随机拆分试次（存在泄漏）</span>
+                        <strong class="acc-row-val acc-val-leaky" id="leak-acc-leaky">--%</strong>
+                      </div>
+                      <div class="acc-track">
+                        <div class="acc-fill acc-fill-leaky" id="leak-bar-leaky" style="width: 50%"></div>
+                        <div class="acc-dots" id="leak-dots-leaky" aria-hidden="true"></div>
+                      </div>
+                    </div>
+
+                    <div class="acc-row" id="leak-row-heldout">
+                      <div class="acc-row-top">
+                        <span class="acc-row-name" data-i18n="demoA_opt_heldout">整段影片留出（无泄漏）</span>
+                        <strong class="acc-row-val acc-val-heldout" id="leak-acc-heldout">--%</strong>
+                      </div>
+                      <div class="acc-track">
+                        <div class="acc-fill acc-fill-heldout" id="leak-bar-heldout" style="width: 50%"></div>
+                        <div class="acc-dots" id="leak-dots-heldout" aria-hidden="true"></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="canvas-stage leakage-canvas-wrap">
+                  <canvas
+                    id="leakage-canvas"
+                    role="img"
+                    aria-label="模拟影片与被试的训练集及测试集划分矩阵图"
+                    data-i18n-aria="aria_leakage_canvas"
+                    aria-describedby="leak-matrix-result"
+                  ></canvas>
+                  <p class="canvas-text-result" id="leak-matrix-result"></p>
+                  <div class="canvas-hint" id="leak-matrix-caption" data-i18n="demoA_matrix_hint">
+                    每一行是一段影片，每一列是一名模拟被试；切换右侧划分方式，观察测试集落在哪里
+                  </div>
+                </div>
+                <p class="sr-only" id="leak-live-status" role="status" aria-live="polite" aria-atomic="true"></p>
               </div>
 
+              <!-- Right Controls -->
               <div class="demo-controls">
-                <div class="readout-hero">
+                <div class="control-block">
+                  <div class="control-label" data-i18n="demoA_split_label">训练 / 测试集划分方式</div>
+                  <div class="mode-switch split-switch" role="group" aria-label="训练集与测试集划分方式" data-i18n-aria="aria_split_mode">
+                    <button type="button" class="mode-btn is-active" data-split="leaky" aria-pressed="true" data-i18n="demoA_btn_leaky">
+                      随机拆分试次（泄漏）
+                    </button>
+                    <button type="button" class="mode-btn" data-split="heldout" aria-pressed="false" data-i18n="demoA_btn_heldout">
+                      整段影片留出
+                    </button>
+                  </div>
+                </div>
+
+                <div class="readout-hero leakage-explain-card" id="leak-explain-card">
                   <div class="readout-label-row">
-                    <span class="readout-kicker">NEAREST EMOTION</span>
-                    <span class="readout-dist" id="vad-nearest-dist">d = 0.00</span>
+                    <span class="readout-kicker" id="leak-active-kicker">当前视图 · 随机拆分（存在泄漏）</span>
+                    <span class="readout-dist" id="leak-active-delta">+0.0% vs 50%</span>
                   </div>
-                  <div class="readout-primary" id="vad-nearest-word">joy</div>
-                  <div class="vad-coords" aria-label="Current VAD coordinates">
-                    <span class="coord-chip">V <strong id="vad-val-v">+0.65</strong></span>
-                    <span class="coord-chip">A <strong id="vad-val-a">+0.45</strong></span>
-                    <span class="coord-chip">D <strong id="vad-val-d">+0.50</strong></span>
-                  </div>
-                </div>
-
-                <div class="slider-group">
-                  <div class="slider-header">
-                    <label for="vad-dominance">Dominance (D)</label>
-                    <output for="vad-dominance" id="vad-dom-output">+0.50</output>
-                  </div>
-                  <input
-                    type="range"
-                    id="vad-dominance"
-                    min="-1"
-                    max="1"
-                    step="0.01"
-                    value="0.50"
-                  >
-                  <div class="slider-scale">
-                    <span>-1.0 Submissive (small, dim)</span>
-                    <span>+1.0 Dominant (large, bright)</span>
-                  </div>
-                </div>
-
-                <div class="preset-row" aria-label="Emotion presets">
-                  <button type="button" class="preset-btn" data-emotion="joy">joy</button>
-                  <button type="button" class="preset-btn" data-emotion="calm">calm</button>
-                  <button type="button" class="preset-btn" data-emotion="anger">anger</button>
-                  <button type="button" class="preset-btn" data-emotion="fear">fear</button>
-                  <button type="button" class="preset-btn" data-emotion="sadness">sadness</button>
-                  <button type="button" class="preset-btn" data-emotion="relief">relief</button>
-                </div>
-
-                <div class="neighbors-panel">
-                  <div class="neighbors-title">Closest Semantic Anchors (3D Euclidean)</div>
-                  <ul class="neighbors-list" id="vad-neighbors-list"></ul>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <!-- Demo 2: Simulated HR / SCL Recovery Curve -->
-          <article class="demo-module glass-panel reveal" aria-labelledby="recovery-demo-title">
-            <div class="demo-header">
-              <div>
-                <span class="demo-kicker">DEMO 02 · AUTONOMIC TRAJECTORY</span>
-                <h3 id="recovery-demo-title" class="demo-title">HR / SCL Post-Stimulus Recovery</h3>
-              </div>
-              <p class="demo-subtitle">
-                Exponential recovery <code class="inline-formula">y(t) = B + A·e<sup>−t/τ</sup></code> following a stimulus at <code class="inline-formula">t = 0</code>.
-              </p>
-            </div>
-
-            <div class="demo-body demo-body-recovery">
-              <div class="canvas-stage recovery-stage">
-                <canvas
-                  id="recovery-canvas"
-                  aria-label="Simulated physiological exponential recovery curve after a stimulus"
-                ></canvas>
-                <div class="canvas-hint">Hover along the curve to inspect instantaneous recovery</div>
-              </div>
-
-              <div class="demo-controls">
-                <div class="mode-switch" role="group" aria-label="Physiological signal type">
-                  <button type="button" class="mode-btn is-active" data-signal="hr" aria-pressed="true">
-                    HR (bpm)
-                  </button>
-                  <button type="button" class="mode-btn" data-signal="scl" aria-pressed="false">
-                    SCL (µS)
-                  </button>
-                </div>
-
-                <div class="readout-hero recovery-highlight">
-                  <div class="readout-label-row">
-                    <span class="readout-kicker">TIME TO 90% RECOVERY</span>
-                    <span class="readout-dist">within 10% of peak A</span>
-                  </div>
-                  <div class="readout-primary" id="rec-t90-value">18.42 s</div>
-                  <div class="formula-line" id="rec-formula-line">
-                    t₉₀ = τ · ln(10) = 8.0 × 2.3026
-                  </div>
+                  <p class="leakage-explain-text" id="leak-explain-text">
+                    训练集和测试集共享了同一批影片——分类器只需记住每段影片的生理“指纹”，根本不用读懂情绪，就能考出远高于随机猜测的分数。
+                  </p>
                 </div>
 
                 <div class="sliders-stack">
                   <div class="slider-group">
                     <div class="slider-header">
-                      <label for="rec-baseline">Baseline (B)</label>
-                      <output for="rec-baseline" id="rec-baseline-out">68.0 bpm</output>
+                      <label for="leak-clips" data-i18n="demoA_clips_lbl">模拟影片数量</label>
+                      <output for="leak-clips" id="leak-clips-out">12</output>
                     </div>
-                    <input type="range" id="rec-baseline" min="50" max="100" step="0.5" value="68">
+                    <input type="range" id="leak-clips" min="6" max="24" step="2" value="12">
+                    <div class="slider-scale">
+                      <span data-i18n="demoA_clips_min">6 段（更容易死记）</span>
+                      <span data-i18n="demoA_clips_max">24 段</span>
+                    </div>
                   </div>
 
                   <div class="slider-group">
                     <div class="slider-header">
-                      <label for="rec-amplitude">Peak Amplitude (A)</label>
-                      <output for="rec-amplitude" id="rec-amplitude-out">+22.0 bpm</output>
+                      <label for="leak-noise" data-i18n="demoA_noise_lbl">信号噪声强度 (σ)</label>
+                      <output for="leak-noise" id="leak-noise-out">0.80</output>
                     </div>
-                    <input type="range" id="rec-amplitude" min="5" max="45" step="0.5" value="22">
-                  </div>
-
-                  <div class="slider-group">
-                    <div class="slider-header">
-                      <label for="rec-tau">Recovery Time Constant (τ)</label>
-                      <output for="rec-tau" id="rec-tau-out">8.0 s</output>
+                    <input type="range" id="leak-noise" min="0.2" max="2.5" step="0.1" value="0.8">
+                    <div class="slider-scale">
+                      <span data-i18n="demoA_noise_min">0.2 干净信号</span>
+                      <span data-i18n="demoA_noise_max">2.5 强噪声</span>
                     </div>
-                    <input type="range" id="rec-tau" min="2" max="30" step="0.5" value="8">
                   </div>
                 </div>
 
-                <div class="mini-stats">
-                  <div class="mini-stat">
-                    <span class="mini-stat-label">Peak (B + A)</span>
-                    <strong class="mini-stat-value" id="rec-peak-out">90.0 bpm</strong>
+                <div class="leak-footer-controls">
+                  <button type="button" class="btn btn-secondary btn-compact" id="leak-rerun-btn" data-i18n="demoA_rerun">
+                    重新随机抽样并计算
+                  </button>
+                  <p class="sim-method-note" data-i18n="demoA_method_note">
+                    真实计算：L2 正则逻辑回归 · 18 维模拟生理特征 · 每段影片 10 名模拟被试 · 真实情绪效应 = 0
+                  </p>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Demo B: Tabbed "More toys" (VAD Space + HR/SCL Recovery) -->
+          <article class="demo-module glass-panel reveal" aria-labelledby="toys-demo-title">
+            <div class="demo-header demo-header-toys">
+              <div class="demo-title-col">
+                <div class="demo-kicker-row">
+                  <span class="demo-kicker" data-i18n="demoB_kicker">演示 02 · 概念沙盒</span>
+                  <span class="sim-badge" data-i18n="sim_badge">模拟演示 — 仅供原理说明，非研究数据</span>
+                </div>
+                <h3 id="toys-demo-title" class="demo-title" data-i18n="demoB_title">更多互动小实验</h3>
+              </div>
+
+              <div class="toys-tablist" role="tablist" aria-label="更多互动小实验标签页" data-i18n-aria="aria_toys_tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-vad"
+                  class="toy-tab is-active"
+                  aria-selected="true"
+                  aria-controls="panel-vad"
+                  tabindex="0"
+                  data-toy-tab="vad"
+                  data-i18n="toy_tab_vad"
+                >
+                  VAD 情绪空间
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-recovery"
+                  class="toy-tab"
+                  aria-selected="false"
+                  aria-controls="panel-recovery"
+                  tabindex="-1"
+                  data-toy-tab="recovery"
+                  data-i18n="toy_tab_recovery"
+                >
+                  心率 / 皮肤电导恢复曲线
+                </button>
+              </div>
+            </div>
+
+            <!-- Tab Panel 1: Emotion in VAD Space -->
+            <div id="panel-vad" class="toy-panel" role="tabpanel" aria-labelledby="tab-vad">
+              <div class="toy-intro-row">
+                <p class="demo-subtitle" data-i18n="vad_subtitle">
+                  在愉悦度（Valence）× 唤醒度（Arousal）平面拖动光点，并通过滑块调节支配度（Dominance），观察光点大小、亮度与三维语义近邻的变化。
+                </p>
+                <p class="approx-note" data-i18n="vad_approx_note">
+                  说明：此处情绪词坐标仅为便于直觉理解的近似示意，真实人工评分常模请查阅 NRC-VAD 词典。
+                </p>
+              </div>
+
+              <div class="demo-body demo-body-vad">
+                <div class="canvas-stage vad-stage">
+                  <canvas
+                    id="vad-canvas"
+                    tabindex="0"
+                    role="application"
+                    aria-label="可交互二维愉悦度与唤醒度情绪空间：可拖动光点或使用方向键移动"
+                    data-i18n-aria="aria_vad_canvas"
+                  ></canvas>
+                  <div class="canvas-hint" data-i18n="vad_canvas_hint">拖动光点 · 点击任意情绪词 · 支持方向键微调</div>
+                </div>
+
+                <div class="demo-controls">
+                  <div class="readout-hero">
+                    <div class="readout-label-row">
+                      <span class="readout-kicker" data-i18n="vad_nearest_kicker">最近的情绪词</span>
+                      <span class="readout-dist" id="vad-nearest-dist">d = 0.00</span>
+                    </div>
+                    <div class="readout-primary" id="vad-nearest-word">joy</div>
+                    <div class="vad-coords" aria-label="当前 VAD 坐标" data-i18n-aria="aria_vad_coords">
+                      <span class="coord-chip">V <strong id="vad-val-v">+0.65</strong></span>
+                      <span class="coord-chip">A <strong id="vad-val-a">+0.45</strong></span>
+                      <span class="coord-chip">D <strong id="vad-val-d">+0.50</strong></span>
+                    </div>
                   </div>
-                  <div class="mini-stat">
-                    <span class="mini-stat-label">90% Target (B + 0.1A)</span>
-                    <strong class="mini-stat-value" id="rec-target-out">70.2 bpm</strong>
+
+                  <div class="slider-group">
+                    <div class="slider-header">
+                      <label for="vad-dominance" data-i18n="vad_dom_label">支配度 Dominance (D)</label>
+                      <output for="vad-dominance" id="vad-dom-output">+0.50</output>
+                    </div>
+                    <input
+                      type="range"
+                      id="vad-dominance"
+                      min="-1"
+                      max="1"
+                      step="0.01"
+                      value="0.50"
+                    >
+                    <div class="slider-scale">
+                      <span data-i18n="vad_dom_min">-1.0 受控 / 无力（小而暗）</span>
+                      <span data-i18n="vad_dom_max">+1.0 掌控 / 主导（大而亮）</span>
+                    </div>
                   </div>
-                  <div class="mini-stat">
-                    <span class="mini-stat-label">Half-life t₅₀ = τ·ln(2)</span>
-                    <strong class="mini-stat-value" id="rec-t50-out">5.55 s</strong>
+
+                  <div class="preset-row" aria-label="预设情绪词" data-i18n-aria="aria_emotion_presets">
+                    <button type="button" class="preset-btn" data-emotion="joy">joy</button>
+                    <button type="button" class="preset-btn" data-emotion="calm">calm</button>
+                    <button type="button" class="preset-btn" data-emotion="anger">anger</button>
+                    <button type="button" class="preset-btn" data-emotion="fear">fear</button>
+                    <button type="button" class="preset-btn" data-emotion="sadness">sadness</button>
+                    <button type="button" class="preset-btn" data-emotion="relief">relief</button>
+                  </div>
+
+                  <div class="neighbors-panel">
+                    <div class="neighbors-title" data-i18n="vad_neighbors_title">最近语义锚点（三维欧氏距离）</div>
+                    <ul class="neighbors-list" id="vad-neighbors-list"></ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab Panel 2: HR / SCL Recovery Curve -->
+            <div id="panel-recovery" class="toy-panel" role="tabpanel" aria-labelledby="tab-recovery" hidden>
+              <div class="toy-intro-row">
+                <p class="demo-subtitle" data-i18n-html="rec_subtitle">
+                  刺激发生在 <code class="inline-formula">t = 0</code> 后，以理想指数模型 <code class="inline-formula">y(t) = B + A·e<sup>−t/τ</sup></code> 示意生理指标回落到基线的过程。
+                </p>
+              </div>
+
+              <div class="demo-body demo-body-recovery">
+                <div class="canvas-stage recovery-stage">
+                  <canvas
+                    id="recovery-canvas"
+                    role="img"
+                    aria-label="刺激后生理信号指数恢复模拟曲线图"
+                    data-i18n-aria="aria_recovery_canvas"
+                  ></canvas>
+                  <div class="canvas-hint" data-i18n="rec_canvas_hint">沿曲线悬停查看任意时刻的恢复比例</div>
+                </div>
+
+                <div class="demo-controls">
+                  <div class="mode-switch" role="group" aria-label="生理信号类型" data-i18n-aria="aria_signal_type">
+                    <button type="button" class="mode-btn is-active" data-signal="hr" aria-pressed="true">
+                      HR (bpm)
+                    </button>
+                    <button type="button" class="mode-btn" data-signal="scl" aria-pressed="false">
+                      SCL (µS)
+                    </button>
+                  </div>
+
+                  <div class="readout-hero recovery-highlight">
+                    <div class="readout-label-row">
+                      <span class="readout-kicker" data-i18n="rec_t90_kicker">恢复至 90% 所需时间</span>
+                      <span class="readout-dist" data-i18n="rec_t90_sub">回落至距基线 0.1·A 以内</span>
+                    </div>
+                    <div class="readout-primary" id="rec-t90-value">18.42 s</div>
+                    <div class="formula-line" id="rec-formula-line">
+                      t₉₀ = τ · ln(10) = 8.0 × 2.3026
+                    </div>
+                  </div>
+
+                  <div class="sliders-stack">
+                    <div class="slider-group">
+                      <div class="slider-header">
+                        <label for="rec-baseline" data-i18n="rec_baseline_lbl">静息基线 Baseline (B)</label>
+                        <output for="rec-baseline" id="rec-baseline-out">68.0 bpm</output>
+                      </div>
+                      <input type="range" id="rec-baseline" min="50" max="100" step="0.5" value="68">
+                    </div>
+
+                    <div class="slider-group">
+                      <div class="slider-header">
+                        <label for="rec-amplitude" data-i18n="rec_amp_lbl">反应峰值幅度 Amplitude (A)</label>
+                        <output for="rec-amplitude" id="rec-amplitude-out">+22.0 bpm</output>
+                      </div>
+                      <input type="range" id="rec-amplitude" min="5" max="45" step="0.5" value="22">
+                    </div>
+
+                    <div class="slider-group">
+                      <div class="slider-header">
+                        <label for="rec-tau" data-i18n="rec_tau_lbl">恢复时间常数 (τ)</label>
+                        <output for="rec-tau" id="rec-tau-out">8.0 s</output>
+                      </div>
+                      <input type="range" id="rec-tau" min="2" max="30" step="0.5" value="8">
+                    </div>
+                  </div>
+
+                  <div class="mini-stats">
+                    <div class="mini-stat">
+                      <span class="mini-stat-label" data-i18n="rec_stat_peak">峰值 (B + A)</span>
+                      <strong class="mini-stat-value" id="rec-peak-out">90.0 bpm</strong>
+                    </div>
+                    <div class="mini-stat">
+                      <span class="mini-stat-label" data-i18n="rec_stat_target">90% 目标 (B + 0.1A)</span>
+                      <strong class="mini-stat-value" id="rec-target-out">70.2 bpm</strong>
+                    </div>
+                    <div class="mini-stat">
+                      <span class="mini-stat-label" data-i18n="rec_stat_t50">半衰期 t₅₀ = τ·ln(2)</span>
+                      <strong class="mini-stat-value" id="rec-t50-out">5.55 s</strong>
+                    </div>
                   </div>
                 </div>
               </div>
