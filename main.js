@@ -2,12 +2,51 @@
   'use strict';
 
   /* ========================================================================
-     0. Pure Simulation Engine (Browser + Node testable)
-     Simulated clips x subjects dataset where each clip has a stimulus-driven
-     physiological pattern and the emotion label has ZERO true effect beyond
-     the clip. Trains an honest L2-regularized logistic regression classifier
-     and compares random trial splits (leaky) vs whole-clip-held-out splits.
+     0. Pure VAD Lexicon Engine (Browser + Node testable)
+     Supports real NRC-VAD Lexicon v2.1 ([-1, 1] TSV) and v1 ([0, 1] auto-
+     rescaled to [-1, 1]) loaded locally in the browser, plus small built-in
+     illustrative anchors prior to file load.
      ======================================================================== */
+
+  // Approximate illustrative V, A, D anchors in [-1, 1] (NOT real NRC data)
+  const BUILT_IN_ANCHORS = [
+    { term: 'joy',         v:  0.84, a:  0.52, d:  0.58 },
+    { term: 'excitement',  v:  0.74, a:  0.86, d:  0.52 },
+    { term: 'awe',         v:  0.46, a:  0.64, d: -0.34 },
+    { term: 'pride',       v:  0.66, a:  0.20, d:  0.82 },
+    { term: 'relief',      v:  0.56, a: -0.28, d:  0.32 },
+    { term: 'contentment', v:  0.76, a: -0.48, d:  0.46 },
+    { term: 'calm',        v:  0.42, a: -0.76, d:  0.30 },
+    { term: 'boredom',     v: -0.44, a: -0.76, d: -0.24 },
+    { term: 'sadness',     v: -0.78, a: -0.46, d: -0.60 },
+    { term: 'anxiety',     v: -0.54, a:  0.52, d: -0.54 },
+    { term: 'fear',        v: -0.84, a:  0.72, d: -0.74 },
+    { term: 'anger',       v: -0.72, a:  0.84, d:  0.52 }
+  ];
+
+  // Common emotion terms for the quick-pick "Index of terms" strip
+  const QUICK_PICK_TERMS = [
+    'joy',
+    'anger',
+    'fear',
+    'sadness',
+    'calm',
+    'bored',
+    'excited',
+    'relieved',
+    'content',
+    'anxious',
+    'love',
+    'disgust',
+    'surprise',
+    'pride',
+    'shame',
+    'loneliness'
+  ];
+
+  function clampNum(val, min, max) {
+    return val < min ? min : val > max ? max : val;
+  }
 
   function mulberry32(seed) {
     let a = seed >>> 0;
@@ -20,310 +59,599 @@
     };
   }
 
-  function randn(rng) {
-    let u = 0;
-    let v = 0;
-    while (u === 0) u = rng();
-    while (v === 0) v = rng();
-    return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
-  }
+  function sampleCloudIndices(lexicon, maxPoints, seed) {
+    const n = lexicon ? lexicon.size : 0;
+    const cap = typeof maxPoints === 'number' && maxPoints > 0 ? Math.floor(maxPoints) : 3000;
+    if (n <= 0) return new Int32Array(0);
+    if (n <= cap) {
+      const all = new Int32Array(n);
+      for (let i = 0; i < n; i++) all[i] = i;
+      return all;
+    }
 
-  function shuffleArray(items, rng) {
-    const arr = items.slice();
-    for (let i = arr.length - 1; i > 0; i--) {
+    // Deterministic Algorithm R reservoir sampling (O(N) time, O(cap) memory)
+    const rng = mulberry32(typeof seed === 'number' ? seed : 42);
+    const out = new Int32Array(cap);
+    for (let i = 0; i < cap; i++) out[i] = i;
+    for (let i = cap; i < n; i++) {
       const j = Math.floor(rng() * (i + 1));
-      const tmp = arr[i];
-      arr[i] = arr[j];
-      arr[j] = tmp;
+      if (j < cap) out[j] = i;
     }
-    return arr;
+    return out;
   }
 
-  function fitAndEvalLogistic(trainX, trainY, testX, testY, numFeatures) {
-    const nTr = trainX.length;
-    const nTe = testX.length;
-    if (!nTr || !nTe) {
-      return { accuracy: 0.5, predictions: [] };
-    }
+  function computeHistograms(lexicon, binCount) {
+    const bins = typeof binCount === 'number' && binCount >= 4 ? Math.floor(binCount) : 24;
+    const hv = new Uint32Array(bins);
+    const ha = new Uint32Array(bins);
+    const hd = new Uint32Array(bins);
+    const n = lexicon ? lexicon.size : 0;
 
-    // Standardize strictly using training-set statistics (zero preprocessing leakage)
-    const mean = new Float64Array(numFeatures);
-    const std = new Float64Array(numFeatures);
-
-    for (let i = 0; i < nTr; i++) {
-      const x = trainX[i];
-      for (let j = 0; j < numFeatures; j++) {
-        mean[j] += x[j];
-      }
-    }
-    for (let j = 0; j < numFeatures; j++) {
-      mean[j] /= nTr;
-    }
-
-    for (let i = 0; i < nTr; i++) {
-      const x = trainX[i];
-      for (let j = 0; j < numFeatures; j++) {
-        const diff = x[j] - mean[j];
-        std[j] += diff * diff;
-      }
-    }
-    for (let j = 0; j < numFeatures; j++) {
-      const s = Math.sqrt(std[j] / nTr);
-      std[j] = s > 1e-6 ? s : 1.0;
-    }
-
-    const normTrain = new Array(nTr);
-    for (let i = 0; i < nTr; i++) {
-      const src = trainX[i];
-      const dst = new Float64Array(numFeatures);
-      for (let j = 0; j < numFeatures; j++) {
-        dst[j] = (src[j] - mean[j]) / std[j];
-      }
-      normTrain[i] = dst;
-    }
-
-    // Batch gradient descent for L2-regularized logistic regression
-    const w = new Float64Array(numFeatures);
-    const grad = new Float64Array(numFeatures);
-    let b = 0;
-    const lr = 0.5;
-    const lambda = 0.1;
-    const steps = 45;
-
-    for (let step = 0; step < steps; step++) {
-      grad.fill(0);
-      let gb = 0;
-      for (let i = 0; i < nTr; i++) {
-        const x = normTrain[i];
-        let z = b;
-        for (let j = 0; j < numFeatures; j++) {
-          z += w[j] * x[j];
-        }
-        const zClamped = z < -30 ? -30 : z > 30 ? 30 : z;
-        const p = 1 / (1 + Math.exp(-zClamped));
-        const err = p - trainY[i];
-        gb += err;
-        for (let j = 0; j < numFeatures; j++) {
-          grad[j] += err * x[j];
-        }
-      }
-      b -= lr * (gb / nTr);
-      for (let j = 0; j < numFeatures; j++) {
-        w[j] -= lr * (grad[j] / nTr + lambda * w[j]);
+    if (n > 0) {
+      const vs = lexicon.v;
+      const as = lexicon.a;
+      const ds = lexicon.d;
+      const scale = bins / 2;
+      for (let i = 0; i < n; i++) {
+        const bv = Math.min(bins - 1, Math.max(0, Math.floor((vs[i] + 1) * scale)));
+        const ba = Math.min(bins - 1, Math.max(0, Math.floor((as[i] + 1) * scale)));
+        const bd = Math.min(bins - 1, Math.max(0, Math.floor((ds[i] + 1) * scale)));
+        hv[bv] += 1;
+        ha[ba] += 1;
+        hd[bd] += 1;
       }
     }
 
-    // Evaluate on test set
-    let correct = 0;
-    const predictions = new Array(nTe);
-    for (let i = 0; i < nTe; i++) {
-      const x = testX[i];
-      let z = b;
-      for (let j = 0; j < numFeatures; j++) {
-        z += w[j] * ((x[j] - mean[j]) / std[j]);
-      }
-      const pred = z >= 0 ? 1 : 0;
-      predictions[i] = pred;
-      if (pred === testY[i]) correct++;
+    let maxV = 0;
+    let maxA = 0;
+    let maxD = 0;
+    for (let b = 0; b < bins; b++) {
+      if (hv[b] > maxV) maxV = hv[b];
+      if (ha[b] > maxA) maxA = ha[b];
+      if (hd[b] > maxD) maxD = hd[b];
     }
 
     return {
-      accuracy: correct / nTe,
-      predictions: predictions
+      binCount: bins,
+      v: hv,
+      a: ha,
+      d: hd,
+      maxV: maxV,
+      maxA: maxA,
+      maxD: maxD,
+      total: n
     };
   }
 
-  function runLeakageSimulation(options) {
+  function lowerBoundFloat(arr, target) {
+    let lo = 0;
+    let hi = arr.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (arr[mid] < target) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  function upperBoundFloat(arr, target) {
+    let lo = 0;
+    let hi = arr.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (arr[mid] <= target) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  function percentileInSorted(sortedArr, val) {
+    const n = sortedArr.length;
+    if (!n) return 0;
+    const lo = lowerBoundFloat(sortedArr, val);
+    const hi = upperBoundFloat(sortedArr, val);
+    const rank = lo + 0.5 * (hi - lo);
+    return clampNum((rank / n) * 100, 0, 100);
+  }
+
+  function computePercentiles(lexicon, point) {
+    if (!lexicon || !lexicon.size || !point) {
+      return { vPct: 0, aPct: 0, dPct: 0 };
+    }
+    return {
+      vPct: percentileInSorted(lexicon.sortedV, point.v),
+      aPct: percentileInSorted(lexicon.sortedA, point.a),
+      dPct: percentileInSorted(lexicon.sortedD, point.d)
+    };
+  }
+
+  function buildLexicon(rows, meta) {
+    const list = Array.isArray(rows) ? rows : [];
+    const seen = new Set();
+    const deduped = [];
+
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (!r || typeof r.term !== 'string') continue;
+      const term = r.term.trim();
+      if (!term) continue;
+      const lower = term.toLowerCase();
+      if (seen.has(lower)) continue;
+      if (!Number.isFinite(r.v) || !Number.isFinite(r.a) || !Number.isFinite(r.d)) continue;
+      seen.add(lower);
+      deduped.push({
+        term: term,
+        lower: lower,
+        v: clampNum(r.v, -1, 1),
+        a: clampNum(r.a, -1, 1),
+        d: clampNum(r.d, -1, 1)
+      });
+    }
+
+    // Strict code-point sort matching JS `<` / `>` for fast binary search
+    deduped.sort(function (x, y) {
+      return x.lower < y.lower ? -1 : x.lower > y.lower ? 1 : 0;
+    });
+
+    const n = deduped.length;
+    const terms = new Array(n);
+    const termsLower = new Array(n);
+    const v = new Float32Array(n);
+    const a = new Float32Array(n);
+    const d = new Float32Array(n);
+    const termIndex = new Map();
+
+    for (let i = 0; i < n; i++) {
+      const item = deduped[i];
+      terms[i] = item.term;
+      termsLower[i] = item.lower;
+      v[i] = item.v;
+      a[i] = item.a;
+      d[i] = item.d;
+      termIndex.set(item.lower, i);
+    }
+
+    const sortedV = new Float32Array(v);
+    const sortedA = new Float32Array(a);
+    const sortedD = new Float32Array(d);
+    sortedV.sort();
+    sortedA.sort();
+    sortedD.sort();
+
+    const lex = {
+      size: n,
+      terms: terms,
+      termsLower: termsLower,
+      v: v,
+      a: a,
+      d: d,
+      termIndex: termIndex,
+      sortedV: sortedV,
+      sortedA: sortedA,
+      sortedD: sortedD,
+      histograms: null,
+      cloudIndices: null,
+      meta: Object.assign(
+        {
+          isBuiltIn: false,
+          valid: n > 0,
+          version: 'v2.1',
+          scale: '-1-1',
+          rescaled: false,
+          fileName: '',
+          skippedRows: 0
+        },
+        meta || {}
+      )
+    };
+
+    lex.histograms = computeHistograms(lex, 24);
+    lex.cloudIndices = sampleCloudIndices(lex, 3000, 42);
+    return lex;
+  }
+
+  function createBuiltInLexicon() {
+    return buildLexicon(BUILT_IN_ANCHORS, {
+      isBuiltIn: true,
+      valid: true,
+      version: 'illustrative',
+      scale: '-1-1',
+      rescaled: false,
+      fileName: '',
+      skippedRows: 0
+    });
+  }
+
+  function parseNRCVAD(text, options) {
     const opts = options || {};
-    const rawClips = typeof opts.numClips === 'number' ? Math.round(opts.numClips) : 12;
-    const numClips = Math.max(4, rawClips % 2 === 0 ? rawClips : rawClips + 1);
-    const numSubjects = typeof opts.numSubjects === 'number' ? Math.max(4, Math.round(opts.numSubjects)) : 10;
-    const numFeatures = typeof opts.numFeatures === 'number' ? Math.max(4, Math.round(opts.numFeatures)) : 18;
-    const noiseLevel = typeof opts.noiseLevel === 'number' ? Math.max(0.05, opts.noiseLevel) : 0.8;
-    const numRuns = typeof opts.numRuns === 'number' ? Math.max(4, Math.round(opts.numRuns)) : 20;
-    const seed = typeof opts.seed === 'number' ? opts.seed : 101;
+    const fileName = typeof opts.fileName === 'string' ? opts.fileName : '';
+    if (typeof text !== 'string' || !text.trim()) {
+      return buildLexicon([], {
+        isBuiltIn: false,
+        valid: false,
+        version: 'unknown',
+        scale: '-1-1',
+        rescaled: false,
+        fileName: fileName,
+        skippedRows: 0
+      });
+    }
 
-    const rng = mulberry32(seed);
-    const halfClips = numClips / 2;
-    const nFolds = Math.min(4, halfClips);
+    const cleaned = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+    const lines = cleaned.split(/\r?\n/);
+    const parsedRows = [];
+    let minVal = Infinity;
+    let maxVal = -Infinity;
+    let skippedRows = 0;
+    let sawFirstNonEmpty = false;
 
-    const leakyRuns = new Array(numRuns);
-    const heldOutRuns = new Array(numRuns);
-    let sampleGrid = null;
+    const wsFallbackRe = /^(.+?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)$/;
 
-    for (let r = 0; r < numRuns; r++) {
-      // Each clip gets an independent stimulus-driven physiological pattern.
-      // Crucially, the emotion label y_c has ZERO true effect on clipSig[c].
-      const clipSig = new Array(numClips);
-      for (let c = 0; c < numClips; c++) {
-        const vec = new Float64Array(numFeatures);
-        for (let j = 0; j < numFeatures; j++) {
-          vec[j] = randn(rng);
+    for (let i = 0; i < lines.length; i++) {
+      const rawLine = lines[i].trim();
+      if (!rawLine || rawLine.charCodeAt(0) === 35 /* '#' */) continue;
+
+      let term = '';
+      let vNum = NaN;
+      let aNum = NaN;
+      let dNum = NaN;
+
+      const tabIdx = rawLine.indexOf('\t');
+      if (tabIdx !== -1) {
+        const parts = rawLine.split('\t');
+        if (parts.length >= 4) {
+          term = parts[0].trim();
+          vNum = Number(parts[1].trim());
+          aNum = Number(parts[2].trim());
+          dNum = Number(parts[3].trim());
         }
-        clipSig[c] = vec;
-      }
-
-      // Small personal resting offset per subject
-      const subjBias = new Array(numSubjects);
-      for (let u = 0; u < numSubjects; u++) {
-        const vec = new Float64Array(numFeatures);
-        for (let j = 0; j < numFeatures; j++) {
-          vec[j] = randn(rng) * 0.25;
-        }
-        subjBias[u] = vec;
-      }
-
-      const trials = [];
-      for (let c = 0; c < numClips; c++) {
-        const label = c < halfClips ? 0 : 1;
-        for (let u = 0; u < numSubjects; u++) {
-          const x = new Float64Array(numFeatures);
-          for (let j = 0; j < numFeatures; j++) {
-            x[j] = clipSig[c][j] + subjBias[u][j] + randn(rng) * noiseLevel;
-          }
-          trials.push({
-            id: c * numSubjects + u,
-            clip: c,
-            subject: u,
-            label: label,
-            x: x
-          });
+      } else {
+        const m = wsFallbackRe.exec(rawLine);
+        if (m) {
+          term = m[1].trim();
+          vNum = Number(m[2]);
+          aNum = Number(m[3]);
+          dNum = Number(m[4]);
         }
       }
 
-      // --- Split 1: Random trial split (leaky: same clips appear in train & test) ---
-      const class0Trials = shuffleArray(
-        trials.filter(function (tr) { return tr.label === 0; }),
-        rng
-      );
-      const class1Trials = shuffleArray(
-        trials.filter(function (tr) { return tr.label === 1; }),
-        rng
-      );
+      const isHeader =
+        !sawFirstNonEmpty &&
+        (!Number.isFinite(vNum) || !Number.isFinite(aNum) || !Number.isFinite(dNum));
+      sawFirstNonEmpty = true;
 
-      let leakyFoldSum = 0;
-      let sampleLeakyMap = null;
-
-      for (let f = 0; f < nFolds; f++) {
-        const trainTr = [];
-        const testTr = [];
-        for (let i = 0; i < class0Trials.length; i++) {
-          if (i % nFolds === f) testTr.push(class0Trials[i]);
-          else trainTr.push(class0Trials[i]);
-        }
-        for (let i = 0; i < class1Trials.length; i++) {
-          if (i % nFolds === f) testTr.push(class1Trials[i]);
-          else trainTr.push(class1Trials[i]);
-        }
-
-        const evalRes = fitAndEvalLogistic(
-          trainTr.map(function (tr) { return tr.x; }),
-          trainTr.map(function (tr) { return tr.label; }),
-          testTr.map(function (tr) { return tr.x; }),
-          testTr.map(function (tr) { return tr.label; }),
-          numFeatures
-        );
-        leakyFoldSum += evalRes.accuracy;
-
-        if (r === 0 && f === 0) {
-          sampleLeakyMap = {};
-          for (let k = 0; k < testTr.length; k++) {
-            sampleLeakyMap[testTr[k].id] = evalRes.predictions[k] === testTr[k].label;
-          }
-        }
+      if (isHeader) {
+        continue;
       }
-      leakyRuns[r] = leakyFoldSum / nFolds;
 
-      // --- Split 2: Whole clips held out (clean: zero clip overlap) ---
-      const clips0 = [];
-      const clips1 = [];
-      for (let c = 0; c < halfClips; c++) {
-        clips0.push(c);
-        clips1.push(c + halfClips);
+      if (
+        !term ||
+        !Number.isFinite(vNum) ||
+        !Number.isFinite(aNum) ||
+        !Number.isFinite(dNum) ||
+        vNum < -1.05 ||
+        vNum > 1.05 ||
+        aNum < -1.05 ||
+        aNum > 1.05 ||
+        dNum < -1.05 ||
+        dNum > 1.05
+      ) {
+        skippedRows += 1;
+        continue;
       }
-      const shuf0 = shuffleArray(clips0, rng);
-      const shuf1 = shuffleArray(clips1, rng);
 
-      let heldFoldSum = 0;
-      let sampleHeldMap = null;
-      let sampleHeldClips = null;
+      if (vNum < minVal) minVal = vNum;
+      if (aNum < minVal) minVal = aNum;
+      if (dNum < minVal) minVal = dNum;
+      if (vNum > maxVal) maxVal = vNum;
+      if (aNum > maxVal) maxVal = aNum;
+      if (dNum > maxVal) maxVal = dNum;
 
-      for (let f = 0; f < nFolds; f++) {
-        const heldSet = {};
-        for (let i = 0; i < shuf0.length; i++) {
-          if (i % nFolds === f) heldSet[shuf0[i]] = true;
-        }
-        for (let i = 0; i < shuf1.length; i++) {
-          if (i % nFolds === f) heldSet[shuf1[i]] = true;
-        }
+      parsedRows.push({ term: term, v: vNum, a: aNum, d: dNum });
+    }
 
-        const trainTr = [];
-        const testTr = [];
-        for (let i = 0; i < trials.length; i++) {
-          if (heldSet[trials[i].clip]) testTr.push(trials[i]);
-          else trainTr.push(trials[i]);
-        }
+    if (!parsedRows.length) {
+      return buildLexicon([], {
+        isBuiltIn: false,
+        valid: false,
+        version: 'unknown',
+        scale: '-1-1',
+        rescaled: false,
+        fileName: fileName,
+        skippedRows: skippedRows
+      });
+    }
 
-        const evalRes = fitAndEvalLogistic(
-          trainTr.map(function (tr) { return tr.x; }),
-          trainTr.map(function (tr) { return tr.label; }),
-          testTr.map(function (tr) { return tr.x; }),
-          testTr.map(function (tr) { return tr.label; }),
-          numFeatures
-        );
-        heldFoldSum += evalRes.accuracy;
-
-        if (r === 0 && f === 0) {
-          sampleHeldMap = {};
-          sampleHeldClips = heldSet;
-          for (let k = 0; k < testTr.length; k++) {
-            sampleHeldMap[testTr[k].id] = evalRes.predictions[k] === testTr[k].label;
-          }
-        }
-      }
-      heldOutRuns[r] = heldFoldSum / nFolds;
-
-      if (r === 0) {
-        sampleGrid = {
-          numClips: numClips,
-          numSubjects: numSubjects,
-          heldClips: sampleHeldClips,
-          cells: trials.map(function (tr) {
-            const inLeaky = Object.prototype.hasOwnProperty.call(sampleLeakyMap, tr.id);
-            const inHeld = Object.prototype.hasOwnProperty.call(sampleHeldMap, tr.id);
-            return {
-              clip: tr.clip,
-              subject: tr.subject,
-              label: tr.label,
-              inTestLeaky: inLeaky,
-              correctLeaky: inLeaky ? sampleLeakyMap[tr.id] : null,
-              inTestHeldOut: inHeld,
-              correctHeldOut: inHeld ? sampleHeldMap[tr.id] : null
-            };
-          })
-        };
+    // Auto-detect NRC-VAD v1 (0..1 scale) and rescale linearly to [-1, 1]
+    const isV1 = minVal >= 0 && maxVal <= 1.0001;
+    if (isV1) {
+      for (let i = 0; i < parsedRows.length; i++) {
+        parsedRows[i].v = clampNum(parsedRows[i].v * 2 - 1, -1, 1);
+        parsedRows[i].a = clampNum(parsedRows[i].a * 2 - 1, -1, 1);
+        parsedRows[i].d = clampNum(parsedRows[i].d * 2 - 1, -1, 1);
       }
     }
 
-    let sumL = 0;
-    let sumH = 0;
-    for (let i = 0; i < numRuns; i++) {
-      sumL += leakyRuns[i];
-      sumH += heldOutRuns[i];
+    return buildLexicon(parsedRows, {
+      isBuiltIn: false,
+      valid: true,
+      version: isV1 ? 'v1' : 'v2.1',
+      scale: isV1 ? '0-1' : '-1-1',
+      rescaled: isV1,
+      fileName: fileName,
+      skippedRows: skippedRows
+    });
+  }
+
+  function lookupTerm(lexicon, query) {
+    if (!lexicon || !lexicon.size || typeof query !== 'string') return null;
+    const key = query.trim().toLowerCase();
+    if (!key) return null;
+    const idx = lexicon.termIndex.get(key);
+    if (typeof idx !== 'number') return null;
+    return {
+      index: idx,
+      term: lexicon.terms[idx],
+      v: lexicon.v[idx],
+      a: lexicon.a[idx],
+      d: lexicon.d[idx]
+    };
+  }
+
+  function prefixSearch(lexicon, query, limit) {
+    const cap = typeof limit === 'number' && limit > 0 ? Math.floor(limit) : 12;
+    if (!lexicon || !lexicon.size || typeof query !== 'string') return [];
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+
+    const arr = lexicon.termsLower;
+    let lo = 0;
+    let hi = arr.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (arr[mid] < q) lo = mid + 1;
+      else hi = mid;
+    }
+
+    const out = [];
+    for (let i = lo; i < arr.length && out.length < cap; i++) {
+      if (!arr[i].startsWith(q)) break;
+      out.push({
+        index: i,
+        term: lexicon.terms[i],
+        v: lexicon.v[i],
+        a: lexicon.a[i],
+        d: lexicon.d[i]
+      });
+    }
+    return out;
+  }
+
+  function getDominanceBounds(filter) {
+    if (!filter) return { min: -1, max: 1 };
+    if (typeof filter.domMin === 'number' || typeof filter.domMax === 'number') {
+      return {
+        min: typeof filter.domMin === 'number' ? filter.domMin : -1,
+        max: typeof filter.domMax === 'number' ? filter.domMax : 1
+      };
+    }
+    if (filter.domRange === 'low') return { min: -1, max: -0.33 };
+    if (filter.domRange === 'mid') return { min: -0.33, max: 0.33 };
+    if (filter.domRange === 'high') return { min: 0.33, max: 1 };
+    return { min: -1, max: 1 };
+  }
+
+  function matchesFilter(v, a, d, filter) {
+    if (!filter) return true;
+    const q = filter.quadrant || 'all';
+    if (q === 'q1' && !(v >= 0 && a >= 0)) return false;
+    if (q === 'q2' && !(v < 0 && a >= 0)) return false;
+    if (q === 'q3' && !(v < 0 && a < 0)) return false;
+    if (q === 'q4' && !(v >= 0 && a < 0)) return false;
+
+    const bounds = getDominanceBounds(filter);
+    if (filter.domRange === 'low') {
+      if (!(d < bounds.max)) return false;
+    } else if (filter.domRange === 'high') {
+      if (!(d > bounds.min)) return false;
+    } else if (d < bounds.min || d > bounds.max) {
+      return false;
+    }
+    return true;
+  }
+
+  function countMatchingTerms(lexicon, filter) {
+    if (!lexicon || !lexicon.size) return 0;
+    const noQuad = !filter || !filter.quadrant || filter.quadrant === 'all';
+    const noDom =
+      !filter ||
+      ((!filter.domRange || filter.domRange === 'all') &&
+        typeof filter.domMin !== 'number' &&
+        typeof filter.domMax !== 'number');
+    if (noQuad && noDom) return lexicon.size;
+
+    const vs = lexicon.v;
+    const as = lexicon.a;
+    const ds = lexicon.d;
+    let count = 0;
+    for (let i = 0; i < lexicon.size; i++) {
+      if (matchesFilter(vs[i], as[i], ds[i], filter)) count += 1;
+    }
+    return count;
+  }
+
+  function findKNearest(lexicon, target, k, filter) {
+    if (!lexicon || !lexicon.size || !target) return [];
+    const cap = Math.max(1, Math.min(100, Math.floor(typeof k === 'number' ? k : 8)));
+    const tv = Number(target.v) || 0;
+    const ta = Number(target.a) || 0;
+    const td = Number(target.d) || 0;
+
+    const hasFilter = Boolean(
+      filter &&
+        ((filter.quadrant && filter.quadrant !== 'all') ||
+          (filter.domRange && filter.domRange !== 'all') ||
+          typeof filter.domMin === 'number' ||
+          typeof filter.domMax === 'number')
+    );
+
+    const excludeSet =
+      filter && filter.excludeTerms
+        ? filter.excludeTerms instanceof Set
+          ? filter.excludeTerms
+          : new Set(filter.excludeTerms.map(function (s) { return String(s).toLowerCase(); }))
+        : null;
+
+    const bestIdx = new Int32Array(cap);
+    const bestDistSq = new Float64Array(cap);
+    let filled = 0;
+    let worstDistSq = Infinity;
+
+    const vs = lexicon.v;
+    const as = lexicon.a;
+    const ds = lexicon.d;
+    const lowers = lexicon.termsLower;
+    const n = lexicon.size;
+
+    for (let i = 0; i < n; i++) {
+      const vi = vs[i];
+      const ai = as[i];
+      const di = ds[i];
+
+      if (hasFilter && !matchesFilter(vi, ai, di, filter)) continue;
+      if (excludeSet && excludeSet.has(lowers[i])) continue;
+
+      const dv = vi - tv;
+      const da = ai - ta;
+      const dd = di - td;
+      const distSq = dv * dv + da * da + dd * dd;
+
+      if (filled < cap) {
+        let pos = filled;
+        while (pos > 0 && bestDistSq[pos - 1] > distSq) {
+          bestDistSq[pos] = bestDistSq[pos - 1];
+          bestIdx[pos] = bestIdx[pos - 1];
+          pos -= 1;
+        }
+        bestDistSq[pos] = distSq;
+        bestIdx[pos] = i;
+        filled += 1;
+        if (filled === cap) {
+          worstDistSq = bestDistSq[cap - 1];
+        }
+      } else if (distSq < worstDistSq) {
+        let pos = cap - 1;
+        while (pos > 0 && bestDistSq[pos - 1] > distSq) {
+          bestDistSq[pos] = bestDistSq[pos - 1];
+          bestIdx[pos] = bestIdx[pos - 1];
+          pos -= 1;
+        }
+        bestDistSq[pos] = distSq;
+        bestIdx[pos] = i;
+        worstDistSq = bestDistSq[cap - 1];
+      }
+    }
+
+    const out = new Array(filled);
+    for (let i = 0; i < filled; i++) {
+      const idx = bestIdx[i];
+      out[i] = {
+        index: idx,
+        term: lexicon.terms[idx],
+        v: vs[idx],
+        a: as[idx],
+        d: ds[idx],
+        dist: Math.sqrt(bestDistSq[i])
+      };
+    }
+    return out;
+  }
+
+  function compareWords(wordA, wordB) {
+    if (
+      !wordA ||
+      !wordB ||
+      !Number.isFinite(wordA.v) ||
+      !Number.isFinite(wordA.a) ||
+      !Number.isFinite(wordA.d) ||
+      !Number.isFinite(wordB.v) ||
+      !Number.isFinite(wordB.a) ||
+      !Number.isFinite(wordB.d)
+    ) {
+      return null;
+    }
+
+    const dv = wordB.v - wordA.v;
+    const da = wordB.a - wordA.a;
+    const dd = wordB.d - wordA.d;
+    const dist = Math.hypot(dv, da, dd);
+
+    return {
+      a: wordA,
+      b: wordB,
+      dv: dv,
+      da: da,
+      dd: dd,
+      dist: dist,
+      midpoint: {
+        v: (wordA.v + wordB.v) / 2,
+        a: (wordA.a + wordB.a) / 2,
+        d: (wordA.d + wordB.d) / 2
+      }
+    };
+  }
+
+  function blendWords(items) {
+    if (!Array.isArray(items) || !items.length) return null;
+    const valid = [];
+    let totalWeight = 0;
+
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (!it) continue;
+      const w = Number(it.weight);
+      if (
+        !Number.isFinite(w) ||
+        w <= 0 ||
+        !Number.isFinite(it.v) ||
+        !Number.isFinite(it.a) ||
+        !Number.isFinite(it.d)
+      ) {
+        continue;
+      }
+      valid.push({
+        term: it.term || '',
+        index: typeof it.index === 'number' ? it.index : -1,
+        v: it.v,
+        a: it.a,
+        d: it.d,
+        weight: w
+      });
+      totalWeight += w;
+    }
+
+    if (!valid.length || totalWeight <= 0) return null;
+
+    let v = 0;
+    let a = 0;
+    let d = 0;
+    const normalizedWeights = new Array(valid.length);
+
+    for (let i = 0; i < valid.length; i++) {
+      const nw = valid[i].weight / totalWeight;
+      normalizedWeights[i] = nw;
+      v += valid[i].v * nw;
+      a += valid[i].a * nw;
+      d += valid[i].d * nw;
     }
 
     return {
-      numClips: numClips,
-      numSubjects: numSubjects,
-      numFeatures: numFeatures,
-      noiseLevel: noiseLevel,
-      numRuns: numRuns,
-      chance: 0.5,
-      leakyMean: sumL / numRuns,
-      heldOutMean: sumH / numRuns,
-      leakyRuns: leakyRuns,
-      heldOutRuns: heldOutRuns,
-      sampleGrid: sampleGrid
+      v: clampNum(v, -1, 1),
+      a: clampNum(a, -1, 1),
+      d: clampNum(d, -1, 1),
+      totalWeight: totalWeight,
+      normalizedWeights: normalizedWeights,
+      sources: valid
     };
   }
 
@@ -363,12 +691,33 @@
       aria_hero_telemetry: 'Research domain illustration',
       aria_scroll_about: 'Scroll to About section',
       aria_pipeline_stages: 'Research data pipeline stages',
-      aria_leakage_canvas: 'Simulated clips by subjects train and test split matrix',
-      aria_split_mode: 'Train and test split mode',
-      aria_toys_tablist: 'Additional interactive toys',
-      aria_vad_canvas: 'Interactive 2D Valence by Arousal emotion space. Drag with pointer or use arrow keys to move the point.',
+      aria_vad_dropzone: 'Load NRC-VAD lexicon locally',
+      aria_vad_file_input: 'Choose NRC-VAD lexicon file',
+      aria_vad_search: 'Search English lexicon terms',
+      aria_vad_suggestions: 'Search suggestions',
+      aria_vad_quick_chips: 'Common emotion terms index',
+      aria_vad_quad_filter: 'Quadrant filter',
+      aria_vad_dom_filter: 'Dominance range filter',
+      aria_vad_drag_mode: 'Canvas pointer mode',
+      aria_vad_camera_controls: '3D view and zoom controls',
+      aria_vad_zoom_out: 'Zoom out',
+      aria_vad_zoom_in: 'Zoom in',
+      aria_vad_view_reset: 'Reset 3D view',
+      aria_vad_canvas:
+        'Interactive 3D Valence, Arousal, and Dominance scatter plot. Drag to rotate, drag probe orb or click to probe, scroll to zoom, or use arrow keys.',
+      aria_vad_hist_v: 'Valence distribution histogram',
+      aria_vad_hist_a: 'Arousal distribution histogram',
+      aria_vad_hist_d: 'Dominance distribution histogram',
+      aria_vad_mode_tabs: 'VAD Explorer modes',
       aria_vad_coords: 'Current VAD coordinates',
-      aria_emotion_presets: 'Emotion presets',
+      aria_vad_swap: 'Swap Word A and Word B',
+      aria_vad_cmp_presets: 'Sample word pairs',
+      aria_vad_blend_wt1: 'Weight for word 1',
+      aria_vad_blend_wt2: 'Weight for word 2',
+      aria_vad_blend_wt3: 'Weight for word 3',
+      aria_vad_blend_clear3: 'Clear word 3',
+      aria_vad_blend_presets: 'Sample emotion blends',
+      aria_vad_blend_coords: 'Blended VAD coordinates',
       aria_recovery_canvas: 'Simulated physiological exponential recovery curve after a stimulus',
       aria_signal_type: 'Physiological signal type',
 
@@ -377,7 +726,6 @@
       hero_summary:
         'In public emotional-film datasets, a classifier (an algorithm that predicts categories from signals) that seems to read emotion from <strong>heart rate</strong>, <strong>skin conductance</strong>, and <strong>EEG</strong> is often just recognizing which film clip was playing. My research builds a careful procedure to separate stimulus information from emotion information — alongside open-source tools for research data workflows.',
       hero_cta_research: 'Read the Research',
-      hero_cta_lab: 'Try the Leakage Demo',
       hero_scope_title: 'signal.scope // preview',
       hero_sim_badge: 'Simulation — not real data',
 
@@ -420,7 +768,7 @@
       res_answer_label: 'Plain-language answer so far',
       res_answer_body:
         'In public datasets (DEAP, DREAMER, AMIGOS, ECSMP and others), a classifier that seems to read emotion from the body is mostly reading the <strong>stimulus</strong> (the film clip) — when the same clips and people are handled carefully, emotion-specific signal falls to chance level. So the contribution is a careful procedure to separate "stimulus information" from "emotion information", plus an honest map of what public data can and cannot say.',
-      res_jump_demo: 'See why in the live "classifier can fool you" simulation below',
+      res_jump_vad: 'Explore emotion words in the interactive VAD Explorer below',
 
       res_lines_kicker: 'THREE RESEARCH LINES',
       res_lines_title: 'Three Angles on the Problem',
@@ -478,74 +826,106 @@
         'Chrome extension for color vision deficiency applying real-time CSS color-matrix filters across web pages with smoothly adjustable correction intensity.',
 
       lab_index: '04 // INTERACTIVE LAB',
-      lab_title: 'Interactive Principle Simulations',
+      lab_title: 'Interactive Lab',
       lab_lead:
-        'Two browser simulations: first watch a real classifier get fooled by clip leakage, then explore dimensional affect and recovery curves in the sandbox.',
+        'Explore dimensional affect locally with the NRC-VAD Explorer, and inspect idealized post-stimulus HR/SCL recovery curves.',
       sim_badge: 'Simulation — illustrative, not study data',
 
-      demoA_kicker: 'DEMO 01 · CORE MECHANISM',
-      demoA_title: 'Why a classifier can fool you',
-      demoA_subtitle:
-        'Simulated <code>clips × subjects</code> trials where each clip has a stimulus-driven signal pattern, while the emotion label has <strong>no true effect</strong> beyond the clip. A real logistic classifier runs live and averages across repeated runs.',
-      demoA_bars_title: 'Live Simulated Accuracy vs. Chance Line (50%)',
-      demoA_chance_lbl: '50% chance',
-      demoA_opt_leaky: 'Random trials (leaky)',
-      demoA_opt_heldout: 'Whole clips held out',
-      demoA_matrix_hint: 'Each row is a clip, each column is a simulated subject; toggle the split on the right to see where test trials land',
-      demoA_split_label: 'Split train/test',
-      demoA_btn_leaky: 'Random trials (leaky)',
-      demoA_btn_heldout: 'Whole clips held out',
-      demoA_clips_lbl: 'Number of clips',
-      demoA_clips_min: '6 clips (easier to memorize)',
-      demoA_clips_max: '24 clips',
-      demoA_noise_lbl: 'Noise level (σ)',
-      demoA_noise_min: '0.2 clean signal',
-      demoA_noise_max: '2.5 heavy noise',
-      demoA_rerun: 'Re-sample & recompute',
-      demoA_method_note: 'Computed live: L2-regularized logistic regression · 18 simulated features · 10 subjects per clip · true emotion effect = 0',
-
-      demoA_runs_fmt: 'avg of {n} runs',
-      demoA_kicker_leaky: 'ACTIVE VIEW · RANDOM TRIALS (LEAKY)',
-      demoA_kicker_heldout: 'ACTIVE VIEW · WHOLE CLIPS HELD OUT',
-      demoA_explain_leaky:
-        "Train and test share the same clips — so the classifier memorizes each clip's signal fingerprint and scores well above chance without reading emotion at all.",
-      demoA_explain_heldout:
-        'Test clips are completely unseen during training — the clip-fingerprint shortcut breaks down, and accuracy drops back near chance because the emotion label carries no true signal.',
-      demoA_canvas_title_leaky: 'One fold: test trials scattered inside already-seen clip rows (leaky)',
-      demoA_canvas_title_heldout: 'One fold: entire clip rows held out for testing (no clip overlap)',
-      demoA_matrix_result_leaky:
-        'Sample fold text summary ({clips} clips × {subjects} subjects): test trials scattered across all {seen} seen clips — {ok}/{total} correct ({pct}%).',
-      demoA_matrix_result_heldout:
-        'Sample fold text summary ({clips} clips × {subjects} subjects): {held} unseen clips held out — {ok}/{total} correct ({pct}%).',
-      demoA_live_fmt:
-        'Simulation updated ({runs}-run average): random trials (leaky) {leaky}%, whole clips held out {heldout}% (50% chance). {explain}',
-      demoA_leg_train: 'Train',
-      demoA_leg_ok: 'Test: correct',
-      demoA_leg_err: 'Test: wrong',
-      demoA_axis_clips: 'CLIPS (rows)',
-      demoA_axis_subjects: 'SUBJECTS (cols)',
-
-      demoB_kicker: 'DEMO 02 · CONCEPTUAL SANDBOX',
-      demoB_title: 'More toys',
-      toy_tab_vad: 'Emotion in VAD Space',
-      toy_tab_recovery: 'HR / SCL Recovery Curve',
-
+      vad_kicker: 'LAB 01 · AFFECTIVE LEXICON',
+      vad_title: 'VAD Explorer',
+      vad_badge_illustrative: 'Illustrative — not NRC data',
+      vad_badge_loaded_v2: 'NRC-VAD v2.1 loaded · {n} terms',
+      vad_badge_loaded_v1: 'NRC-VAD v1 (rescaled) loaded · {n} terms',
       vad_subtitle:
-        'Drag the point across Valence × Arousal, and slide Dominance to adjust point size, brightness, and 3D semantic proximity.',
-      vad_approx_note:
-        'Note: word coordinates shown here are approximate illustrations for intuition only — see the NRC-VAD lexicon for real human-rated norms.',
-      vad_canvas_hint: 'Drag point · Click any word · Arrow keys supported',
-      vad_nearest_kicker: 'NEAREST EMOTION',
+        'Explore Valence × Arousal × Dominance in 3D. Load the NRC-VAD Lexicon v2.1 locally in your browser to search ~55k English terms, inspect nearest neighbors, compare words, and blend emotions.',
+      vad_load_btn: 'Load NRC-VAD file',
+      vad_reset_lex: 'Use illustrative anchors',
+      vad_download_link: 'Download NRC-VAD Lexicon ↗',
+      vad_drop_hint: 'Or drag & drop NRC-VAD-Lexicon-v2.1.txt here (v1 0–1 files auto-rescaled to [-1, 1]).',
+      vad_local_note: 'Processed 100% locally in your browser — nothing is uploaded.',
+      vad_status_illustrative: '{n} illustrative anchors active',
+      vad_status_loaded_v2: 'NRC-VAD v2.1 · {n} terms loaded (local)',
+      vad_status_loaded_v1: 'NRC-VAD v1 (0–1 → [-1, 1]) · {n} terms loaded (local)',
+      vad_status_error: 'Could not parse valid VAD rows from "{name}". Expected tab-separated term, valence, arousal, dominance.',
+      vad_live_loaded: 'Loaded {n} terms locally from {name}.',
+      vad_live_reset: 'Switched back to {n} built-in illustrative anchors.',
+
+      vad_search_label: 'Search English terms',
+      vad_search_placeholder: 'Search English terms (prefix autocomplete)...',
+      vad_pin_btn: 'Pin label',
+      vad_pinned_label: 'Highlighted',
+      vad_clear_pins: 'Clear',
+      vad_index_label: 'Index of terms',
+      vad_chip_need_lex: 'Load NRC-VAD lexicon to explore "{term}"',
+      vad_unpin_aria: 'Remove highlight for {term}',
+
+      vad_filter_quad_lbl: 'Quadrant',
+      vad_filter_all: 'All',
+      vad_filter_q1: '+V +A',
+      vad_filter_q2: '−V +A',
+      vad_filter_q3: '−V −A',
+      vad_filter_q4: '+V −A',
+      vad_filter_dom_lbl: 'Dominance',
+      vad_dom_all: 'All D',
+      vad_dom_low: 'Low D',
+      vad_dom_mid: 'Mid D',
+      vad_dom_high: 'High D',
+      vad_filter_count_fmt: '{shown} / {total}',
+
+      vad_drag_orbit: 'Rotate 3D',
+      vad_drag_probe: 'Drag Probe',
+      vad_view_front: 'V×A',
+      vad_view_iso: '3D',
+      vad_view_top: 'V×D',
+      vad_cloud_all: '{n} points',
+      vad_cloud_sampled: '{shown} sampled of {total}',
+      vad_canvas_hint: 'Drag to rotate 3D · Drag orb or click to probe V×A · Scroll to zoom · Arrow / [ ] / Q E keys',
+
+      vad_hist_title: 'Lexicon Distributions & Percentiles',
+      vad_axis_v_short: 'Valence (V)',
+      vad_axis_a_short: 'Arousal (A)',
+      vad_axis_d_short: 'Dominance (D)',
+      vad_pct_fmt: '{val} · {pct}%ile',
+      vad_probe_label: 'Probe',
+      vad_blend_point_label: 'Blend',
+
+      vad_mode_probe: 'Probe & kNN',
+      vad_mode_compare: 'Compare',
+      vad_mode_blend: 'Blend',
+      vad_nearest_kicker: 'NEAREST WORD',
       vad_dom_label: 'Dominance (D)',
       vad_dom_min: '-1.0 Submissive (small, dim)',
       vad_dom_max: '+1.0 Dominant (large, bright)',
-      vad_neighbors_title: 'Closest Semantic Anchors (3D Euclidean)',
+      vad_k_label: 'Nearest neighbors (k)',
+      vad_neighbors_title: 'Nearest Words (3D Euclidean)',
+      vad_no_matches: 'No terms match the current filter.',
+      vad_ac_no_match: 'No matching terms',
+
+      vad_cmp_word_a: 'Word A',
+      vad_cmp_word_b: 'Word B',
+      vad_cmp_placeholder_a: 'Type word A...',
+      vad_cmp_placeholder_b: 'Type word B...',
+      vad_cmp_dist_kicker: '3D EUCLIDEAN DISTANCE',
+      vad_cmp_deltas_title: 'Per-Axis Differences (B − A)',
+      vad_cmp_missing: 'Choose two terms from the active lexicon.',
+
+      vad_blend_w1: 'Word 1',
+      vad_blend_w2: 'Word 2',
+      vad_blend_w3: 'Word 3 (optional)',
+      vad_blend_placeholder: 'Type term...',
+      vad_blend_placeholder_opt: 'Optional 3rd term...',
+      vad_blend_kicker: 'BLENDED VAD POINT',
+      vad_blend_neighbors_title: 'Nearest Words to Blend',
+      vad_blend_missing: 'Enter 2–3 valid lexicon terms with positive weights.',
+
       vad_axis_v: 'VALENCE (V)',
       vad_axis_a: 'AROUSAL (A)',
+      vad_axis_d: 'DOMINANCE (D)',
       vad_quad_tl: 'HIGH AROUSAL · UNPLEASANT',
       vad_quad_tr: 'HIGH AROUSAL · PLEASANT',
       vad_quad_bl: 'LOW AROUSAL · UNPLEASANT',
       vad_quad_br: 'LOW AROUSAL · PLEASANT',
+
       vad_em_joy: 'joy',
       vad_em_excitement: 'excitement',
       vad_em_awe: 'awe',
@@ -559,6 +939,13 @@
       vad_em_fear: 'fear',
       vad_em_anger: 'anger',
 
+      vad_attribution_html:
+        'Uses the <strong>NRC VAD Lexicon v2.1</strong>, created by Saif M. Mohammad at the National Research Council Canada (<a href="https://arxiv.org/abs/2503.23547" target="_blank" rel="noopener noreferrer">arXiv:2503.23547</a>; v1: <a href="https://aclanthology.org/P18-1017/" target="_blank" rel="noopener noreferrer">ACL 2018 P18-1017</a>). Lexicon files are not bundled or redistributed here (non-commercial research &amp; education terms apply) — download directly from the <a href="https://saifmohammad.com/WebPages/nrc-vad.html" target="_blank" rel="noopener noreferrer">official NRC-VAD page</a>.',
+      vad_lang_note_html:
+        'Loaded lexicon entries stay in English; NRC also offers translated versions on the <a href="https://saifmohammad.com/WebPages/nrc-vad.html" target="_blank" rel="noopener noreferrer">official NRC-VAD page</a>.',
+
+      rec_kicker: 'LAB 02 · RECOVERY MODEL',
+      rec_title: 'HR / SCL Recovery Curve',
       rec_subtitle:
         'Exponential recovery <code class="inline-formula">y(t) = B + A·e<sup>−t/τ</sup></code> following a stimulus at <code class="inline-formula">t = 0</code>.',
       rec_canvas_hint: 'Hover along the curve to inspect instantaneous recovery',
@@ -609,12 +996,33 @@
       aria_hero_telemetry: '研究領域の波形イメージパネル',
       aria_scroll_about: '概要セクションへスクロール',
       aria_pipeline_stages: '研究データ基盤の工程',
-      aria_leakage_canvas: '模擬映像と被験者の訓練・テスト分割マトリクス図',
-      aria_split_mode: '訓練・テストデータの分割方法',
-      aria_toys_tablist: 'その他の体験デモのタブ',
-      aria_vad_canvas: '操作可能な2次元の感情価・覚醒度空間。点をドラッグするか矢印キーで移動できます',
+      aria_vad_dropzone: 'NRC-VAD 辞書をブラウザ上でローカル読み込み',
+      aria_vad_file_input: 'NRC-VAD 辞書ファイルを選択',
+      aria_vad_search: '英語の辞書エントリを検索',
+      aria_vad_suggestions: '検索候補',
+      aria_vad_quick_chips: '代表的な感情語インデックス',
+      aria_vad_quad_filter: '象限フィルタ',
+      aria_vad_dom_filter: '支配性（D）レンジフィルタ',
+      aria_vad_drag_mode: 'キャンバスのドラッグ操作モード',
+      aria_vad_camera_controls: '3D 視点とズームの操作',
+      aria_vad_zoom_out: '縮小',
+      aria_vad_zoom_in: '拡大',
+      aria_vad_view_reset: '3D 視点をリセット',
+      aria_vad_canvas:
+        '操作可能な 3D 感情価・覚醒度・支配性（VAD）散布図。ドラッグで回転、光点のドラッグまたはクリックで探索、ホイールで拡大縮小、矢印キーで移動できます。',
+      aria_vad_hist_v: '感情価（Valence）の分布ヒストグラム',
+      aria_vad_hist_a: '覚醒度（Arousal）の分布ヒストグラム',
+      aria_vad_hist_d: '支配性（Dominance）の分布ヒストグラム',
+      aria_vad_mode_tabs: 'VAD Explorer の操作モード',
       aria_vad_coords: '現在の VAD 座標',
-      aria_emotion_presets: '感情語のプリセット',
+      aria_vad_swap: '語 A と語 B を入れ替える',
+      aria_vad_cmp_presets: '比較ペアの例',
+      aria_vad_blend_wt1: '語 1 の重み',
+      aria_vad_blend_wt2: '語 2 の重み',
+      aria_vad_blend_wt3: '語 3 の重み',
+      aria_vad_blend_clear3: '語 3 をクリア',
+      aria_vad_blend_presets: '感情ブレンドの例',
+      aria_vad_blend_coords: 'ブレンド後の VAD 座標',
       aria_recovery_canvas: '刺激後の生理信号の指数回復シミュレーション曲線',
       aria_signal_type: '生理信号の種類',
 
@@ -623,7 +1031,6 @@
       hero_summary:
         '公開されている感情映像データセットでは、<strong>心拍(HR)</strong>・<strong>皮膚コンダクタンス(SCL)</strong>・<strong>脳波(EEG)</strong>から「感情を読み取れている」ように見える分類器（信号から自動でラベルを予測するアルゴリズム）の多くが、実際には再生中の映像そのものを識別しているだけなのです。私の研究では、「刺激の情報」と「感情の情報」を切り分けて確かめる検証手順を整えるとともに、実験全体を支えるオープンソースの研究データツールを開発しています。',
       hero_cta_research: '研究内容を見る',
-      hero_cta_lab: 'リークの模擬実験を試す',
       hero_scope_title: 'signal.scope // 波形イメージ',
       hero_sim_badge: 'シミュレーション · 研究データではありません',
 
@@ -665,7 +1072,7 @@
       res_answer_label: '現時点での率直な答え',
       res_answer_body:
         '複数の公開データセット（DEAP・DREAMER・AMIGOS・ECSMP など）を調べると、体の信号から「感情を読み取れている」ように見える分類器の多くは、実際には<strong>刺激</strong>（どの映像が流れていたか）を読み取っています。同じ映像や同じ参加者が訓練データとテストデータにまたがらないよう厳密に扱うと、感情固有の信号は偶然水準(chance level)まで落ちます。そのため本研究の貢献は、「刺激の情報」と「感情の情報」を丁寧に分離する検証手順と、公開データから何が言えて何が言えないのかを正直に示した地図をつくることにあります。',
-      res_jump_demo: '下の体験デモで「なぜ分類器にだまされるのか」を実際に確認する',
+      res_jump_vad: '下の体験ラボ「VAD Explorer」で感情語の3次元空間を探索する',
 
       res_lines_kicker: '3つの研究ライン',
       res_lines_title: 'この問いを解く3つの切り口',
@@ -725,74 +1132,106 @@
         '色覚特性のある方向けの Chrome 拡張機能です。リアルタイムの CSS カラーマトリクスフィルタにより、Web ページ全体の色補正強度を滑らかに調整できます。',
 
       lab_index: '04 // 体験ラボ',
-      lab_title: '原理を確かめるインタラクティブ模擬実験',
+      lab_title: '体験ラボ',
       lab_lead:
-        'ブラウザ上でリアルタイムに動く2つの模擬デモです。まず実際の分類器を使って「刺激のリーク(leakage)」が評価をどう歪めるかを確かめ、次に感情空間と生理回復の概念サンドボックスを試せます。',
+        'NRC-VAD 辞書をローカル読み込みして感情語の3次元空間を探索する VAD Explorer と、刺激後の心拍・皮膚コンダクタンス回復曲線シミュレーターを試せます。',
       sim_badge: 'シミュレーション — 原理説明用であり、実研究データではありません',
 
-      demoA_kicker: 'デモ 01 · 中心メカニズム',
-      demoA_title: 'なぜ分類器にだまされるのか',
-      demoA_subtitle:
-        '<code>映像 × 被験者</code> の模擬試行を生成します。各映像には固有の刺激由来パターンがありますが、感情ラベル自体には<strong>真の効果が一切ありません</strong>。ブラウザ内で実際のロジスティック回帰分類器を学習し、複数回平均の正答率を表示します。',
-      demoA_bars_title: 'リアルタイム模擬正答率 vs. 偶然水準(chance level) 50%',
-      demoA_chance_lbl: '50% 偶然水準',
-      demoA_opt_leaky: '試行をランダム分割（リークあり）',
-      demoA_opt_heldout: '映像ごと除外（リークなし）',
-      demoA_matrix_hint: '各行が1本の映像、各列が模擬被験者です。右側の分割方法を切り替えて、テスト試行の配置を見比べてみてください',
-      demoA_split_label: '訓練 / テストの分割方法',
-      demoA_btn_leaky: '試行をランダム分割（リーク）',
-      demoA_btn_heldout: '映像ごと除外',
-      demoA_clips_lbl: '模擬映像の本数',
-      demoA_clips_min: '6本（丸暗記しやすい）',
-      demoA_clips_max: '24本',
-      demoA_noise_lbl: '信号ノイズの強さ (σ)',
-      demoA_noise_min: '0.2 低ノイズ',
-      demoA_noise_max: '2.5 高ノイズ',
-      demoA_rerun: '再サンプリングして再計算',
-      demoA_method_note: 'リアルタイム計算：L2 正則化ロジスティック回帰 · 模擬生理特徴量 18 次元 · 映像あたり模擬被験者 10 名 · 真の感情効果 = 0',
-
-      demoA_runs_fmt: '{n} 回実行の平均',
-      demoA_kicker_leaky: '表示中 · ランダム分割（リークあり）',
-      demoA_kicker_heldout: '表示中 · 映像ごと除外（リークなし）',
-      demoA_explain_leaky:
-        '訓練データとテストデータに同じ映像が混ざっています（リーク）。分類器は感情を理解していなくても、各映像に固有の生理パターンを丸暗記するだけで偶然水準を大きく上回る正答率を出せてしまいます。',
-      demoA_explain_heldout:
-        'テストに使う映像は学習時に一度も登場しません。映像ごとの「指紋」を覚える近道が使えなくなり、感情ラベルに真の信号がないため、正答率はすぐに偶然水準(50%)付近へ戻ります。',
-      demoA_canvas_title_leaky: '1フォールドの例：テスト試行が学習済みの映像行に散らばる（リークあり）',
-      demoA_canvas_title_heldout: '1フォールドの例：映像の行ごとテストに除外（重複なし）',
-      demoA_matrix_result_leaky:
-        '1フォールドの要約（映像 {clips} 本 × 被験者 {subjects} 名）：学習済みの全 {seen} 本の映像にテスト試行が分散し、{ok}/{total} 正解（{pct}%）でした。',
-      demoA_matrix_result_heldout:
-        '1フォールドの要約（映像 {clips} 本 × 被験者 {subjects} 名）：未学習の映像 {held} 本を行ごと除外してテストし、{ok}/{total} 正解（{pct}%）でした。',
-      demoA_live_fmt:
-        'シミュレーションを更新しました（{runs} 回平均）：ランダム分割（リークあり）{leaky}%、映像ごと除外（リークなし）{heldout}%（偶然水準 50%）。{explain}',
-      demoA_leg_train: '訓練試行',
-      demoA_leg_ok: 'テスト：正解',
-      demoA_leg_err: 'テスト：不正解',
-      demoA_axis_clips: '映像 (行)',
-      demoA_axis_subjects: '模擬被験者 (列)',
-
-      demoB_kicker: 'デモ 02 · 概念サンドボックス',
-      demoB_title: 'その他の体験デモ',
-      toy_tab_vad: 'VAD 感情空間',
-      toy_tab_recovery: '心拍 / 皮膚コンダクタンス回復曲線',
-
+      vad_kicker: 'ラボ 01 · 感情語辞書エクスプローラー',
+      vad_title: 'VAD Explorer',
+      vad_badge_illustrative: 'イメージ用アンカー — NRC データではありません',
+      vad_badge_loaded_v2: 'NRC-VAD v2.1 読込済 · {n} 語',
+      vad_badge_loaded_v1: 'NRC-VAD v1（変換済）読込済 · {n} 語',
       vad_subtitle:
-        '感情価(Valence) × 覚醒度(Arousal) の平面上で点をドラッグし、スライダーで支配性(Dominance)を動かすと、点の大きさ・明るさと3次元空間で近い感情語がリアルタイムに変化します。',
-      vad_approx_note:
-        '注記：ここに表示される感情語の座標は直感的な理解のための近似イメージです。実際の人手評定値については NRC-VAD 辞書をご参照ください。',
-      vad_canvas_hint: '点をドラッグ · 感情語をクリック · 矢印キーでも微調整できます',
-      vad_nearest_kicker: '最も近い感情語',
+        '感情価(V) × 覚醒度(A) × 支配性(D) の3次元空間を探索できます。NRC-VAD Lexicon v2.1 をブラウザ上にローカル読み込みすると、約55,000語を対象に検索・近傍探索・2語比較・感情ブレンド・分布確認をリアルタイムに計算します。',
+      vad_load_btn: 'NRC-VAD ファイルを読み込む',
+      vad_reset_lex: 'イメージ用アンカーに戻す',
+      vad_download_link: 'NRC-VAD 辞書を入手 ↗',
+      vad_drop_hint: 'または NRC-VAD-Lexicon-v2.1.txt をここにドラッグ＆ドロップ（v1 の 0–1 尺度も [-1, 1] へ自動変換）。',
+      vad_local_note: 'ブラウザ内で100%ローカル処理されます（外部送信・アップロードなし）。',
+      vad_status_illustrative: '内蔵イメージ用アンカー {n} 語を表示中',
+      vad_status_loaded_v2: 'NRC-VAD v2.1 · {n} 語をローカル読込済',
+      vad_status_loaded_v1: 'NRC-VAD v1（0–1 → [-1, 1]）· {n} 語をローカル読込済',
+      vad_status_error: '「{name}」から有効な VAD 行を読み込めませんでした（タブ区切りの term / valence / arousal / dominance 形式が必要です）。',
+      vad_live_loaded: '{name} から {n} 語をローカルに読み込みました。',
+      vad_live_reset: '内蔵のイメージ用アンカー {n} 語に戻しました。',
+
+      vad_search_label: '英語の語を検索',
+      vad_search_placeholder: '英語の語を前方一致で検索...',
+      vad_pin_btn: 'ラベル固定',
+      vad_pinned_label: 'ハイライト中',
+      vad_clear_pins: 'クリア',
+      vad_index_label: '代表的な感情語',
+      vad_chip_need_lex: '「{term}」を調べるには NRC-VAD 辞書を読み込んでください',
+      vad_unpin_aria: '{term} のハイライトを解除',
+
+      vad_filter_quad_lbl: '象限',
+      vad_filter_all: 'すべて',
+      vad_filter_q1: '+V +A',
+      vad_filter_q2: '−V +A',
+      vad_filter_q3: '−V −A',
+      vad_filter_q4: '+V −A',
+      vad_filter_dom_lbl: '支配性',
+      vad_dom_all: '全範囲',
+      vad_dom_low: '低 D',
+      vad_dom_mid: '中 D',
+      vad_dom_high: '高 D',
+      vad_filter_count_fmt: '{shown} / {total}',
+
+      vad_drag_orbit: '3D 回転',
+      vad_drag_probe: 'プローブ移動',
+      vad_view_front: 'V×A',
+      vad_view_iso: '3D',
+      vad_view_top: 'V×D',
+      vad_cloud_all: '{n} 点表示',
+      vad_cloud_sampled: '{total} 語中 {shown} 点をサンプル表示',
+      vad_canvas_hint: 'ドラッグで 3D 回転 · 光点ドラッグまたはクリックで V×A 探索 · ホイールで拡大縮小 · 矢印 / [ ] / Q E キー対応',
+
+      vad_hist_title: '辞書全体の分布と選択語のパーセンタイル',
+      vad_axis_v_short: '感情価 (V)',
+      vad_axis_a_short: '覚醒度 (A)',
+      vad_axis_d_short: '支配性 (D)',
+      vad_pct_fmt: '{val} · {pct}%点',
+      vad_probe_label: 'プローブ',
+      vad_blend_point_label: 'ブレンド',
+
+      vad_mode_probe: '探索・近傍',
+      vad_mode_compare: '2語比較',
+      vad_mode_blend: '感情ブレンド',
+      vad_nearest_kicker: '最も近い語',
       vad_dom_label: '支配性 Dominance (D)',
       vad_dom_min: '-1.0 受動的・従属（小さく暗く）',
       vad_dom_max: '+1.0 主導的・支配（大きく明るく）',
-      vad_neighbors_title: '近い意味アンカー（3次元ユークリッド距離）',
+      vad_k_label: '近傍語の数 (k)',
+      vad_neighbors_title: '近傍語（3次元ユークリッド距離）',
+      vad_no_matches: '現在のフィルタに一致する語がありません。',
+      vad_ac_no_match: '一致する語が見つかりません',
+
+      vad_cmp_word_a: '語 A',
+      vad_cmp_word_b: '語 B',
+      vad_cmp_placeholder_a: '語 A を入力...',
+      vad_cmp_placeholder_b: '語 B を入力...',
+      vad_cmp_dist_kicker: '3次元ユークリッド距離',
+      vad_cmp_deltas_title: '軸ごとの差分 (B − A)',
+      vad_cmp_missing: '読み込み済み辞書に含まれる2語を入力してください。',
+
+      vad_blend_w1: '語 1',
+      vad_blend_w2: '語 2',
+      vad_blend_w3: '語 3（任意）',
+      vad_blend_placeholder: '語を入力...',
+      vad_blend_placeholder_opt: '3語目（任意）...',
+      vad_blend_kicker: 'ブレンドされた VAD 座標',
+      vad_blend_neighbors_title: 'ブレンド点に近い語',
+      vad_blend_missing: '正の重みを持つ2〜3語を辞書から選んでください。',
+
       vad_axis_v: '感情価 (V)',
       vad_axis_a: '覚醒度 (A)',
+      vad_axis_d: '支配性 (D)',
       vad_quad_tl: '高覚醒 · 不快',
       vad_quad_tr: '高覚醒 · 快',
       vad_quad_bl: '低覚醒 · 不快',
       vad_quad_br: '低覚醒 · 快',
+
       vad_em_joy: '喜び',
       vad_em_excitement: '興奮',
       vad_em_awe: '畏敬',
@@ -806,6 +1245,13 @@
       vad_em_fear: '恐れ',
       vad_em_anger: '怒り',
 
+      vad_attribution_html:
+        'カナダ国立研究評議会（NRC Canada）の Saif M. Mohammad 氏による <strong>NRC VAD Lexicon v2.1</strong>（<a href="https://arxiv.org/abs/2503.23547" target="_blank" rel="noopener noreferrer">arXiv:2503.23547</a>、v1: <a href="https://aclanthology.org/P18-1017/" target="_blank" rel="noopener noreferrer">ACL 2018 P18-1017</a>）に対応しています。利用規約（再配布不可・非商用研究/教育目的）に基づき、辞書ファイル本体は本サイトに同梱していません。<a href="https://saifmohammad.com/WebPages/nrc-vad.html" target="_blank" rel="noopener noreferrer">NRC-VAD 公式ページ</a>より直接ダウンロードして読み込んでください。',
+      vad_lang_note_html:
+        '読み込んだ辞書の語彙は英語のまま表示されます（日本語訳付き表示は内蔵のイメージ用アンカーのみ）。NRC 公式では多言語翻訳版も提供されています（<a href="https://saifmohammad.com/WebPages/nrc-vad.html" target="_blank" rel="noopener noreferrer">NRC-VAD 公式ページ</a>）。',
+
+      rec_kicker: 'ラボ 02 · 生理回復モデル',
+      rec_title: '心拍 / 皮膚コンダクタンス回復曲線',
       rec_subtitle:
         '時刻 <code class="inline-formula">t = 0</code> で刺激が生じたあと、理想的な指数モデル <code class="inline-formula">y(t) = B + A·e<sup>−t/τ</sup></code> に従って生理指標がベースラインへ戻る様子を示します。',
       rec_canvas_hint: '曲線にカーソルを合わせると、任意時刻の回復率を確認できます',
@@ -856,12 +1302,33 @@
       aria_hero_telemetry: '研究领域示意面板',
       aria_scroll_about: '滚动至关于部分',
       aria_pipeline_stages: '科研数据流程阶段',
-      aria_leakage_canvas: '模拟影片与被试的训练集及测试集划分矩阵图',
-      aria_split_mode: '训练集与测试集划分方式',
-      aria_toys_tablist: '更多互动小实验标签页',
-      aria_vad_canvas: '可交互二维愉悦度与唤醒度情绪空间：可拖动光点或使用方向键移动',
+      aria_vad_dropzone: '在本地浏览器中加载 NRC-VAD 词典',
+      aria_vad_file_input: '选择 NRC-VAD 词典文件',
+      aria_vad_search: '搜索英文词典词条',
+      aria_vad_suggestions: '搜索自动补全建议',
+      aria_vad_quick_chips: '常见情绪词索引',
+      aria_vad_quad_filter: '象限筛选',
+      aria_vad_dom_filter: '支配度区间筛选',
+      aria_vad_drag_mode: '画布拖拽交互模式',
+      aria_vad_camera_controls: '三维视角与缩放控制',
+      aria_vad_zoom_out: '缩小',
+      aria_vad_zoom_in: '放大',
+      aria_vad_view_reset: '重置三维视角',
+      aria_vad_canvas:
+        '可交互三维愉悦度、唤醒度与支配度（VAD）散点图：可拖拽旋转、拖动或点击探针探索、滚轮缩放，也支持方向键操作。',
+      aria_vad_hist_v: '愉悦度（Valence）分布直方图',
+      aria_vad_hist_a: '唤醒度（Arousal）分布直方图',
+      aria_vad_hist_d: '支配度（Dominance）分布直方图',
+      aria_vad_mode_tabs: 'VAD Explorer 操作模式',
       aria_vad_coords: '当前 VAD 坐标',
-      aria_emotion_presets: '预设情绪词',
+      aria_vad_swap: '交换词语 A 与词语 B',
+      aria_vad_cmp_presets: '示例词语对比',
+      aria_vad_blend_wt1: '词语 1 权重',
+      aria_vad_blend_wt2: '词语 2 权重',
+      aria_vad_blend_wt3: '词语 3 权重',
+      aria_vad_blend_clear3: '清空词语 3',
+      aria_vad_blend_presets: '示例情绪混合',
+      aria_vad_blend_coords: '混合后的 VAD 坐标',
       aria_recovery_canvas: '刺激后生理信号指数恢复模拟曲线图',
       aria_signal_type: '生理信号类型',
 
@@ -870,7 +1337,6 @@
       hero_summary:
         '在公开的情绪影片数据集里，看似能从<strong>心率</strong>、<strong>皮肤电导</strong>和<strong>脑电</strong>“读出情绪”的分类器（根据信号自动分类的算法），往往只是认出了正在播放的是哪段影片。我的研究聚焦于建立把“刺激信息”与“情绪信息”拆分开的检验流程，并开发支撑实验全流程的开源数据工具。',
       hero_cta_research: '了解这项研究',
-      hero_cta_lab: '试玩泄漏模拟',
       hero_scope_title: 'signal.scope // 波形示意',
       hero_sim_badge: '模拟示意 · 非研究数据',
 
@@ -912,7 +1378,7 @@
       res_answer_label: '目前的直白回答',
       res_answer_body:
         '在多个公开数据集（DEAP、DREAMER、AMIGOS、ECSMP 等）中，一个看似能从身体信号“读出情绪”的分类器，其实大多是在读取<strong>刺激本身</strong>（正在播放的是哪段影片）——一旦妥善隔离同一段影片和同一个人，真正属于情绪的信号就会跌回随机猜测水平。因此，这项研究的贡献是一套把“刺激信息”与“情绪信息”严谨分离的检验流程，外加一张诚实标出公开数据能说什么、不能说什么的地图。',
-      res_jump_demo: '去下方互动实验亲眼看“分类器为什么会骗过你”',
+      res_jump_vad: '去下方互动实验的 VAD Explorer 探索三维情绪词空间',
 
       res_lines_kicker: '三条并进线索',
       res_lines_title: '拆解这个问题的三个角度',
@@ -967,72 +1433,105 @@
       proj_4_desc: '面向色觉障碍用户的 Chrome 浏览器扩展，通过实时 CSS 色彩矩阵滤镜平滑调节网页色彩补偿强度。',
 
       lab_index: '04 // 互动实验',
-      lab_title: '互动原理模拟',
-      lab_lead: '两个浏览器实时模拟演示：先用真实分类器看清“刺激泄漏”如何骗过评估，再在辅助沙盒中体验情绪维度与生理恢复曲线。',
+      lab_title: '互动实验',
+      lab_lead: '在本地浏览器中探索 NRC-VAD 三维情绪词空间，并查看刺激后心率/皮肤电导的理想指数恢复曲线。',
       sim_badge: '模拟演示 — 仅供原理说明，非研究数据',
 
-      demoA_kicker: '演示 01 · 核心机制',
-      demoA_title: '为什么分类器会骗过你',
-      demoA_subtitle:
-        '模拟 <code>影片 × 被试</code> 试次：每段影片有独特的刺激信号模式，但情绪标签本身<strong>没有任何额外真实效应</strong>。浏览器实时训练逻辑回归分类器并经多轮平均。',
-      demoA_bars_title: '实时模拟准确率 vs. 随机猜测线（50%）',
-      demoA_chance_lbl: '50% 随机猜测',
-      demoA_opt_leaky: '随机拆分试次（存在泄漏）',
-      demoA_opt_heldout: '整段影片留出（无泄漏）',
-      demoA_matrix_hint: '每一行是一段影片，每一列是一名模拟被试；切换右侧划分方式，观察测试集落在哪里',
-      demoA_split_label: '训练 / 测试集划分方式',
-      demoA_btn_leaky: '随机拆分试次（泄漏）',
-      demoA_btn_heldout: '整段影片留出',
-      demoA_clips_lbl: '模拟影片数量',
-      demoA_clips_min: '6 段（更容易死记）',
-      demoA_clips_max: '24 段',
-      demoA_noise_lbl: '信号噪声强度 (σ)',
-      demoA_noise_min: '0.2 干净信号',
-      demoA_noise_max: '2.5 强噪声',
-      demoA_rerun: '重新随机抽样并计算',
-      demoA_method_note: '真实计算：L2 正则逻辑回归 · 18 维模拟生理特征 · 每段影片 10 名模拟被试 · 真实情绪效应 = 0',
-
-      demoA_runs_fmt: '{n} 轮重复平均',
-      demoA_kicker_leaky: '当前视图 · 随机拆分（存在泄漏）',
-      demoA_kicker_heldout: '当前视图 · 整段影片留出（无泄漏）',
-      demoA_explain_leaky:
-        '训练集和测试集共享了同一批影片——分类器只需记住每段影片的生理“指纹”，根本不用读懂情绪，就能考出远高于随机猜测的分数。',
-      demoA_explain_heldout:
-        '测试影片在训练阶段从未出现过——记住影片“指纹”的捷径失效了；因为情绪标签本身没有真实信号，准确率立刻跌回随机猜测水平附近。',
-      demoA_canvas_title_leaky: '单折划分示意：测试试次散布在每一段已见影片中（泄漏）',
-      demoA_canvas_title_heldout: '单折划分示意：整行影片完全留出作测试（无泄漏）',
-      demoA_matrix_result_leaky:
-        '单折文本结果（{clips} 段影片 × {subjects} 名被试）：测试试次散布在全部 {seen} 段已见影片中，猜对 {ok}/{total}（{pct}%）。',
-      demoA_matrix_result_heldout:
-        '单折文本结果（{clips} 段影片 × {subjects} 名被试）：整段留出 {held} 段未见影片作测试，猜对 {ok}/{total}（{pct}%）。',
-      demoA_live_fmt:
-        '模拟已更新：{runs} 轮平均准确率——随机拆分（泄漏）{leaky}%，整段影片留出（无泄漏）{heldout}%（随机猜测 50%）。{explain}',
-      demoA_leg_train: '训练试次',
-      demoA_leg_ok: '测试：猜对',
-      demoA_leg_err: '测试：猜错',
-      demoA_axis_clips: '影片 (行)',
-      demoA_axis_subjects: '模拟被试 (列)',
-
-      demoB_kicker: '演示 02 · 概念沙盒',
-      demoB_title: '更多互动小实验',
-      toy_tab_vad: 'VAD 情绪空间',
-      toy_tab_recovery: '心率 / 皮肤电导恢复曲线',
-
+      vad_kicker: '实验 01 · 情感词典浏览器',
+      vad_title: 'VAD Explorer',
+      vad_badge_illustrative: '示意锚点 — 非 NRC 词典数据',
+      vad_badge_loaded_v2: '已加载 NRC-VAD v2.1 · {n} 词条',
+      vad_badge_loaded_v1: '已加载 NRC-VAD v1（已重标定）· {n} 词条',
       vad_subtitle:
-        '在愉悦度（Valence）× 唤醒度（Arousal）平面拖动光点，并通过滑块调节支配度（Dominance），观察光点大小、亮度与三维语义近邻的变化。',
-      vad_approx_note: '说明：此处情绪词坐标仅为便于直觉理解的近似示意，真实人工评分常模请查阅 NRC-VAD 词典。',
-      vad_canvas_hint: '拖动光点 · 点击任意情绪词 · 支持方向键微调',
-      vad_nearest_kicker: '最近的情绪词',
+        '在三维空间中探索愉悦度(V) × 唤醒度(A) × 支配度(D)。在本地浏览器加载 NRC-VAD Lexicon v2.1 后，即可对约 5.5 万条英文词条实时执行前缀检索、3D 近邻查询、双词对比、情绪混合与分布百分位分析。',
+      vad_load_btn: '加载 NRC-VAD 文件',
+      vad_reset_lex: '恢复示意锚点',
+      vad_download_link: '前往官网下载 NRC-VAD ↗',
+      vad_drop_hint: '或直接将 NRC-VAD-Lexicon-v2.1.txt 拖放到此处（亦自动识别 v1 的 0–1 量表并换算至 [-1, 1]）。',
+      vad_local_note: '100% 在本地浏览器内解析处理——不上传任何文件。',
+      vad_status_illustrative: '当前使用 {n} 个内置示意锚点',
+      vad_status_loaded_v2: 'NRC-VAD v2.1 · 本地已加载 {n} 词条',
+      vad_status_loaded_v1: 'NRC-VAD v1（0–1 → [-1, 1]）· 本地已加载 {n} 词条',
+      vad_status_error: '未能从“{name}”解析出有效的 VAD 数据行（需要制表符分隔的 term、valence、arousal、dominance）。',
+      vad_live_loaded: '已从本地文件 {name} 加载 {n} 条词条。',
+      vad_live_reset: '已切换回 {n} 个内置示意锚点。',
+
+      vad_search_label: '搜索英文词条',
+      vad_search_placeholder: '输入英文前缀搜索词条（自动补全）...',
+      vad_pin_btn: '固定标签',
+      vad_pinned_label: '已高亮',
+      vad_clear_pins: '清除',
+      vad_index_label: '常见情绪词索引',
+      vad_chip_need_lex: '加载 NRC-VAD 词典后即可查看“{term}”',
+      vad_unpin_aria: '取消高亮 {term}',
+
+      vad_filter_quad_lbl: '象限',
+      vad_filter_all: '全部',
+      vad_filter_q1: '+V +A',
+      vad_filter_q2: '−V +A',
+      vad_filter_q3: '−V −A',
+      vad_filter_q4: '+V −A',
+      vad_filter_dom_lbl: '支配度',
+      vad_dom_all: '全部 D',
+      vad_dom_low: '低 D',
+      vad_dom_mid: '中 D',
+      vad_dom_high: '高 D',
+      vad_filter_count_fmt: '{shown} / {total}',
+
+      vad_drag_orbit: '3D 旋转',
+      vad_drag_probe: '拖动探针',
+      vad_view_front: 'V×A',
+      vad_view_iso: '3D',
+      vad_view_top: 'V×D',
+      vad_cloud_all: '显示 {n} 点',
+      vad_cloud_sampled: '从 {total} 词中抽样显示 {shown} 点',
+      vad_canvas_hint: '拖拽旋转三维视图 · 拖动光点或点击探测 V×A · 滚轮缩放 · 支持方向键 / [ ] / Q E',
+
+      vad_hist_title: '词典整体分布与所选词百分位',
+      vad_axis_v_short: '愉悦度 (V)',
+      vad_axis_a_short: '唤醒度 (A)',
+      vad_axis_d_short: '支配度 (D)',
+      vad_pct_fmt: '{val} · {pct}分位',
+      vad_probe_label: '探针',
+      vad_blend_point_label: '混合点',
+
+      vad_mode_probe: '探针与近邻',
+      vad_mode_compare: '双词对比',
+      vad_mode_blend: '情绪混合',
+      vad_nearest_kicker: '最近词条',
       vad_dom_label: '支配度 Dominance (D)',
       vad_dom_min: '-1.0 受控 / 无力（小而暗）',
       vad_dom_max: '+1.0 掌控 / 主导（大而亮）',
-      vad_neighbors_title: '最近语义锚点（三维欧氏距离）',
+      vad_k_label: '近邻数量 (k)',
+      vad_neighbors_title: '三维最近词条（欧氏距离）',
+      vad_no_matches: '当前筛选条件下没有匹配的词条。',
+      vad_ac_no_match: '没有匹配的词条',
+
+      vad_cmp_word_a: '词语 A',
+      vad_cmp_word_b: '词语 B',
+      vad_cmp_placeholder_a: '输入词语 A...',
+      vad_cmp_placeholder_b: '输入词语 B...',
+      vad_cmp_dist_kicker: '三维欧氏距离',
+      vad_cmp_deltas_title: '各轴差值 (B − A)',
+      vad_cmp_missing: '请从当前词典中选择两个词条。',
+
+      vad_blend_w1: '词语 1',
+      vad_blend_w2: '词语 2',
+      vad_blend_w3: '词语 3（可选）',
+      vad_blend_placeholder: '输入词条...',
+      vad_blend_placeholder_opt: '可选第 3 个词条...',
+      vad_blend_kicker: '混合后的 VAD 坐标',
+      vad_blend_neighbors_title: '距混合点最近的词条',
+      vad_blend_missing: '请选择 2–3 个有效词条并赋予正权重。',
+
       vad_axis_v: '愉悦度 (V)',
       vad_axis_a: '唤醒度 (A)',
+      vad_axis_d: '支配度 (D)',
       vad_quad_tl: '高唤醒 · 不愉悦',
       vad_quad_tr: '高唤醒 · 愉悦',
       vad_quad_bl: '低唤醒 · 不愉悦',
       vad_quad_br: '低唤醒 · 愉悦',
+
       vad_em_joy: '喜悦',
       vad_em_excitement: '兴奋',
       vad_em_awe: '敬畏',
@@ -1046,6 +1545,13 @@
       vad_em_fear: '恐惧',
       vad_em_anger: '愤怒',
 
+      vad_attribution_html:
+        '本工具使用加拿大国家研究委员会（NRC Canada）Saif M. Mohammad 创建的 <strong>NRC VAD Lexicon v2.1</strong>（<a href="https://arxiv.org/abs/2503.23547" target="_blank" rel="noopener noreferrer">arXiv:2503.23547</a>；v1：<a href="https://aclanthology.org/P18-1017/" target="_blank" rel="noopener noreferrer">ACL 2018 P18-1017</a>）。遵循 NRC 许可条款（禁止再分发、仅限非商业科研与教育用途），本仓库不打包或分发词典数据——请直接前往 <a href="https://saifmohammad.com/WebPages/nrc-vad.html" target="_blank" rel="noopener noreferrer">NRC-VAD 官方页面</a>下载后在本地加载。',
+      vad_lang_note_html:
+        '已加载词典的词条本身保持英文显示（仅内置示意锚点附带中文释义）；NRC 官方亦提供多语言翻译版本，详见 <a href="https://saifmohammad.com/WebPages/nrc-vad.html" target="_blank" rel="noopener noreferrer">NRC-VAD 官方页面</a>。',
+
+      rec_kicker: '实验 02 · 生理恢复模型',
+      rec_title: '心率 / 皮肤电导恢复曲线',
       rec_subtitle:
         '刺激发生在 <code class="inline-formula">t = 0</code> 后，以理想指数模型 <code class="inline-formula">y(t) = B + A·e<sup>−t/τ</sup></code> 示意生理指标回落到基线的过程。',
       rec_canvas_hint: '沿曲线悬停查看任意时刻的恢复比例',
@@ -1076,11 +1582,24 @@
     }
   };
 
-  // Export pure simulation functions & i18n dictionaries for Node self-testing
+  // Export pure VAD engine & i18n dictionaries for Node self-testing
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
-      runLeakageSimulation: runLeakageSimulation,
-      fitAndEvalLogistic: fitAndEvalLogistic,
+      BUILT_IN_ANCHORS: BUILT_IN_ANCHORS,
+      QUICK_PICK_TERMS: QUICK_PICK_TERMS,
+      createBuiltInLexicon: createBuiltInLexicon,
+      buildLexicon: buildLexicon,
+      parseNRCVAD: parseNRCVAD,
+      lookupTerm: lookupTerm,
+      prefixSearch: prefixSearch,
+      matchesFilter: matchesFilter,
+      countMatchingTerms: countMatchingTerms,
+      findKNearest: findKNearest,
+      compareWords: compareWords,
+      blendWords: blendWords,
+      computeHistograms: computeHistograms,
+      computePercentiles: computePercentiles,
+      sampleCloudIndices: sampleCloudIndices,
       I18N: I18N,
       SUPPORTED_LANGS: SUPPORTED_LANGS,
       DEFAULT_LANG: DEFAULT_LANG,
@@ -1184,6 +1703,14 @@
       }
     }
 
+    const phEls = document.querySelectorAll('[data-i18n-placeholder]');
+    for (let i = 0; i < phEls.length; i++) {
+      const key = phEls[i].getAttribute('data-i18n-placeholder');
+      if (key && Object.prototype.hasOwnProperty.call(dict, key)) {
+        phEls[i].setAttribute('placeholder', dict[key]);
+      }
+    }
+
     const langBtns = document.querySelectorAll('.lang-btn[data-lang]');
     for (let i = 0; i < langBtns.length; i++) {
       const active = langBtns[i].getAttribute('data-lang') === currentLang;
@@ -1273,6 +1800,18 @@
     return '0.' + '0'.repeat(d);
   }
 
+  function formatInt(n) {
+    return Number(n).toLocaleString('en-US');
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   function syncRangeTrack(input) {
     if (!input) return;
     const min = parseFloat(input.min);
@@ -1315,45 +1854,6 @@
     ctx.lineTo(x, y + radius);
     ctx.quadraticCurveTo(x, y, x + radius, y);
     ctx.closePath();
-  }
-
-  function wrapCanvasText(ctx, text, maxWidth) {
-    if (!text) return [''];
-    if (ctx.measureText(text).width <= maxWidth) return [text];
-
-    const tokens =
-      text.match(/[^\s\u3000-\u9fff\uff00-\uffef]+|[（【「『]?[\u3000-\u9fff\uff00-\uffef][ー・：，。、）】」』！？]*|\s+/g) || [text];
-    const lines = [];
-    let current = '';
-
-    for (let i = 0; i < tokens.length; i++) {
-      const tok = tokens[i];
-      if (!current && /^\s+$/.test(tok)) continue;
-
-      const candidate = current + tok;
-      if (ctx.measureText(candidate.trimEnd()).width <= maxWidth) {
-        current = candidate;
-      } else if (!current) {
-        let chunk = '';
-        for (let c = 0; c < tok.length; c++) {
-          if (chunk && ctx.measureText(chunk + tok[c]).width > maxWidth) {
-            lines.push(chunk);
-            chunk = tok[c];
-          } else {
-            chunk += tok[c];
-          }
-        }
-        current = chunk;
-      } else {
-        lines.push(current.trimEnd());
-        current = /^\s+$/.test(tok) ? '' : tok;
-      }
-    }
-
-    if (current.trimEnd()) {
-      lines.push(current.trimEnd());
-    }
-    return lines.length ? lines : [text];
   }
 
   /* ========================================================================
@@ -1403,7 +1903,6 @@
       });
     }
 
-    // Smooth scrolling for same-page anchor links
     document.addEventListener('click', function (e) {
       const anchor = e.target.closest('a[href^="#"]');
       if (!anchor) return;
@@ -1996,7 +2495,6 @@
         ctx.stroke();
       }
 
-      // Channel 3: EEG ribbon
       ctx.beginPath();
       const eegBase = height * 0.82;
       for (let x = 0; x <= width; x += 2) {
@@ -2012,7 +2510,6 @@
       ctx.lineWidth = 1.1;
       ctx.stroke();
 
-      // Channel 2: SCL envelope
       ctx.beginPath();
       const sclBase = height * 0.62;
       for (let x = 0; x <= width; x += 2) {
@@ -2028,7 +2525,6 @@
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // Channel 1: HR / ECG trace
       const hrBase = height * 0.42;
       const hrAmp = height * 0.24;
       ctx.beginPath();
@@ -2167,783 +2663,1431 @@
   }
 
   /* ========================================================================
-     9. Interactive Demo A: "Why a classifier can fool you"
+     9. Lab 01: VAD Explorer (Local NRC-VAD v2.1/v1 + 3D Scatter + Analytics)
      ======================================================================== */
 
-  function initLeakageDemo() {
-    const canvas = document.getElementById('leakage-canvas');
-    const clipsSlider = document.getElementById('leak-clips');
-    const noiseSlider = document.getElementById('leak-noise');
-    const clipsOut = document.getElementById('leak-clips-out');
-    const noiseOut = document.getElementById('leak-noise-out');
-    const rerunBtn = document.getElementById('leak-rerun-btn');
-    const splitBtns = Array.from(document.querySelectorAll('.split-switch .mode-btn[data-split]'));
-
-    const accLeakyEl = document.getElementById('leak-acc-leaky');
-    const accHeldEl = document.getElementById('leak-acc-heldout');
-    const barLeakyEl = document.getElementById('leak-bar-leaky');
-    const barHeldEl = document.getElementById('leak-bar-heldout');
-    const dotsLeakyEl = document.getElementById('leak-dots-leaky');
-    const dotsHeldEl = document.getElementById('leak-dots-heldout');
-    const rowLeakyEl = document.getElementById('leak-row-leaky');
-    const rowHeldEl = document.getElementById('leak-row-heldout');
-    const runsMetaEl = document.getElementById('leak-runs-meta');
-
-    const explainCard = document.getElementById('leak-explain-card');
-    const activeKickerEl = document.getElementById('leak-active-kicker');
-    const activeDeltaEl = document.getElementById('leak-active-delta');
-    const explainTextEl = document.getElementById('leak-explain-text');
-    const matrixResultEl = document.getElementById('leak-matrix-result');
-    const liveStatusEl = document.getElementById('leak-live-status');
-
-    if (!canvas || !clipsSlider || !noiseSlider) return;
+  function initVADExplorer() {
+    const canvas = document.getElementById('vad-canvas');
+    if (!canvas) return null;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return null;
 
-    const state = {
-      numClips: parseInt(clipsSlider.value, 10) || 12,
-      noiseLevel: parseFloat(noiseSlider.value) || 0.8,
-      splitMode: 'leaky', // 'leaky' | 'heldout'
-      seed: 101,
-      result: null
+    // Loader & status elements
+    const dropzone = document.getElementById('vad-dropzone');
+    const fileInput = document.getElementById('vad-file-input');
+    const loadBtn = document.getElementById('vad-load-btn');
+    const resetLexBtn = document.getElementById('vad-reset-lex-btn');
+    const dataBadgeEl = document.getElementById('vad-data-badge');
+    const loadStatusEl = document.getElementById('vad-load-status');
+    const liveStatusEl = document.getElementById('vad-live-status');
+
+    // Search, pins, quick chips, filters
+    const searchInput = document.getElementById('vad-search-input');
+    const searchListbox = document.getElementById('vad-search-listbox');
+    const pinBtn = document.getElementById('vad-pin-btn');
+    const pinnedWrap = document.getElementById('vad-pinned-wrap');
+    const pinnedListEl = document.getElementById('vad-pinned-list');
+    const clearPinsBtn = document.getElementById('vad-clear-pins-btn');
+    const quickChipBtns = Array.from(document.querySelectorAll('#vad-quick-chips .vad-chip[data-term]'));
+    const quadFilterBtns = Array.from(document.querySelectorAll('.filter-chip[data-quad]'));
+    const domFilterBtns = Array.from(document.querySelectorAll('.filter-chip[data-dom-range]'));
+    const filterCountEl = document.getElementById('vad-filter-count');
+
+    // Canvas view controls
+    const dragModeBtns = Array.from(document.querySelectorAll('.tool-btn[data-drag-mode]'));
+    const viewPresetBtns = Array.from(document.querySelectorAll('.tool-btn[data-view]'));
+    const zoomInBtn = document.getElementById('vad-zoom-in');
+    const zoomOutBtn = document.getElementById('vad-zoom-out');
+    const viewResetBtn = document.getElementById('vad-view-reset');
+    const cloudMetaEl = document.getElementById('vad-cloud-meta');
+
+    // Histograms
+    const histTargetEl = document.getElementById('vad-hist-target');
+    const pctVEl = document.getElementById('vad-pct-v');
+    const pctAEl = document.getElementById('vad-pct-a');
+    const pctDEl = document.getElementById('vad-pct-d');
+    const histCanvases = {
+      v: document.getElementById('vad-hist-v'),
+      a: document.getElementById('vad-hist-a'),
+      d: document.getElementById('vad-hist-d')
     };
 
-    let width = 0;
-    let height = 0;
-    let computeRaf = 0;
-    let announceTimer = 0;
+    // Explorer mode tabs
+    const modeTabs = Array.from(document.querySelectorAll('.vad-mode-tab[data-vad-mode]'));
 
-    function randomSeed() {
-      if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
-        const buf = new Uint32Array(1);
-        window.crypto.getRandomValues(buf);
-        return buf[0] || 1;
-      }
-      return (((Math.random() * 0xffffffff) >>> 0) ^ (Date.now() >>> 0)) || 1;
-    }
-
-    function announceStatus(immediate) {
-      if (!liveStatusEl || !state.result) return;
-      if (announceTimer) {
-        window.clearTimeout(announceTimer);
-        announceTimer = 0;
-      }
-
-      const emit = function () {
-        announceTimer = 0;
-        const res = state.result;
-        if (!res) return;
-        const isLeaky = state.splitMode === 'leaky';
-        const explain = isLeaky ? t('demoA_explain_leaky') : t('demoA_explain_heldout');
-        liveStatusEl.textContent = t('demoA_live_fmt')
-          .replace('{runs}', String(res.numRuns))
-          .replace('{leaky}', (res.leakyMean * 100).toFixed(1))
-          .replace('{heldout}', (res.heldOutMean * 100).toFixed(1))
-          .replace('{explain}', explain);
-      };
-
-      if (immediate) {
-        emit();
-      } else {
-        announceTimer = window.setTimeout(emit, 320);
-      }
-    }
-
-    function updateMatrixTextResult() {
-      if (!matrixResultEl || !state.result || !state.result.sampleGrid) return;
-      const grid = state.result.sampleGrid;
-      const isLeaky = state.splitMode === 'leaky';
-      let total = 0;
-      let ok = 0;
-      const seenClips = {};
-
-      for (let i = 0; i < grid.cells.length; i++) {
-        const cell = grid.cells[i];
-        const inTest = isLeaky ? cell.inTestLeaky : cell.inTestHeldOut;
-        if (inTest) {
-          total += 1;
-          if (isLeaky ? cell.correctLeaky : cell.correctHeldOut) ok += 1;
-          seenClips[cell.clip] = true;
-        }
-      }
-
-      const pct = total > 0 ? ((ok / total) * 100).toFixed(1) : '0.0';
-      const heldCount = grid.heldClips ? Object.keys(grid.heldClips).length : 0;
-      const seenCount = Object.keys(seenClips).length;
-      const tpl = isLeaky ? t('demoA_matrix_result_leaky') : t('demoA_matrix_result_heldout');
-
-      matrixResultEl.textContent = tpl
-        .replace('{clips}', String(grid.numClips))
-        .replace('{subjects}', String(grid.numSubjects))
-        .replace('{seen}', String(seenCount))
-        .replace('{held}', String(heldCount))
-        .replace('{ok}', String(ok))
-        .replace('{total}', String(total))
-        .replace('{pct}', pct);
-    }
-
-    function renderRunDots(container, runs) {
-      if (!container || !runs) return;
-      const html = runs
-        .map(function (acc) {
-          const pct = clamp(acc * 100, 1.5, 98.5).toFixed(1);
-          return '<span class="acc-dot" style="left:' + pct + '%"></span>';
-        })
-        .join('');
-      container.innerHTML = html;
-    }
-
-    function updateUI() {
-      const res = state.result;
-      if (!res) return;
-
-      if (clipsOut) clipsOut.textContent = String(state.numClips);
-      if (noiseOut) noiseOut.textContent = state.noiseLevel.toFixed(2);
-      syncRangeTrack(clipsSlider);
-      syncRangeTrack(noiseSlider);
-
-      const leakyPct = res.leakyMean * 100;
-      const heldPct = res.heldOutMean * 100;
-
-      if (accLeakyEl) accLeakyEl.textContent = leakyPct.toFixed(1) + '%';
-      if (accHeldEl) accHeldEl.textContent = heldPct.toFixed(1) + '%';
-      if (barLeakyEl) barLeakyEl.style.width = clamp(leakyPct, 2, 100).toFixed(1) + '%';
-      if (barHeldEl) barHeldEl.style.width = clamp(heldPct, 2, 100).toFixed(1) + '%';
-
-      renderRunDots(dotsLeakyEl, res.leakyRuns);
-      renderRunDots(dotsHeldEl, res.heldOutRuns);
-
-      if (runsMetaEl) {
-        runsMetaEl.textContent = t('demoA_runs_fmt').replace('{n}', String(res.numRuns));
-      }
-
-      const isLeaky = state.splitMode === 'leaky';
-      if (rowLeakyEl) rowLeakyEl.classList.toggle('is-highlighted', isLeaky);
-      if (rowHeldEl) rowHeldEl.classList.toggle('is-highlighted', !isLeaky);
-
-      if (explainCard) {
-        explainCard.classList.toggle('is-leaky', isLeaky);
-        explainCard.classList.toggle('is-heldout', !isLeaky);
-      }
-      if (activeKickerEl) {
-        activeKickerEl.textContent = isLeaky ? t('demoA_kicker_leaky') : t('demoA_kicker_heldout');
-      }
-      if (activeDeltaEl) {
-        const activePct = isLeaky ? leakyPct : heldPct;
-        const delta = activePct - 50;
-        activeDeltaEl.textContent = formatSigned(delta, 1) + '% vs 50%';
-      }
-      if (explainTextEl) {
-        explainTextEl.textContent = isLeaky ? t('demoA_explain_leaky') : t('demoA_explain_heldout');
-      }
-
-      splitBtns.forEach(function (btn) {
-        const active = btn.getAttribute('data-split') === state.splitMode;
-        btn.classList.toggle('is-active', active);
-        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      });
-
-      updateMatrixTextResult();
-      drawMatrix();
-    }
-
-    function drawMatrix() {
-      if (!width || !height || !state.result || !state.result.sampleGrid) return;
-
-      const grid = state.result.sampleGrid;
-      const isLeaky = state.splitMode === 'leaky';
-      const numClips = grid.numClips;
-      const numSubjects = grid.numSubjects;
-
-      ctx.clearRect(0, 0, width, height);
-
-      const compact = width < 430;
-      const padLeft = compact ? 34 : 54;
-      const padRight = 14;
-      const headerX = compact ? 14 : padLeft;
-      const maxHeaderW = Math.max(80, width - headerX - padRight);
-
-      // Top title inside canvas (wrapped cleanly for narrow viewports)
-      ctx.font = canvasFont(600, compact ? '10px' : '11px');
-      ctx.fillStyle = isLeaky ? '#FF7B93' : '#45E3C4';
-      ctx.textAlign = 'left';
-      const titleText = isLeaky ? t('demoA_canvas_title_leaky') : t('demoA_canvas_title_heldout');
-      const titleLines = wrapCanvasText(ctx, titleText, maxHeaderW);
-      const titleLineH = compact ? 13 : 14;
-      const titleStartY = 16;
-      for (let i = 0; i < titleLines.length; i++) {
-        ctx.fillText(titleLines[i], headerX, titleStartY + i * titleLineH);
-      }
-
-      // Compact legend row (wraps cleanly if narrow)
-      let legY = titleStartY + (titleLines.length - 1) * titleLineH + 15;
-      const legItems = [
-        { color: 'rgba(126, 231, 255, 0.16)', stroke: 'rgba(126, 231, 255, 0.32)', label: t('demoA_leg_train') },
-        { color: 'rgba(69, 227, 196, 0.88)', stroke: '#45E3C4', label: t('demoA_leg_ok') },
-        { color: 'rgba(255, 123, 147, 0.85)', stroke: '#FF7B93', label: t('demoA_leg_err') }
-      ];
-      ctx.font = canvasFont(400, '10px');
-      let lx = headerX;
-      for (let i = 0; i < legItems.length; i++) {
-        const item = legItems[i];
-        const itemW = ctx.measureText(item.label).width + 24;
-        if (i > 0 && lx + itemW > width - padRight) {
-          lx = headerX;
-          legY += 14;
-        }
-        ctx.fillStyle = item.color;
-        ctx.fillRect(lx, legY - 7, 9, 9);
-        ctx.strokeStyle = item.stroke;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(lx, legY - 7, 9, 9);
-        ctx.fillStyle = 'rgba(186, 214, 232, 0.86)';
-        ctx.fillText(item.label, lx + 13, legY + 1);
-        lx += itemW + 2;
-      }
-
-      const padTop = Math.max(44, legY + 12);
-      const padBottom = 26;
-      const plotW = Math.max(20, width - padLeft - padRight);
-      const plotH = Math.max(20, height - padTop - padBottom);
-
-      // Compute grid cell geometry
-      const gapX = numSubjects > 10 ? 3 : 4;
-      const gapY = numClips >= 20 ? 2 : 3;
-      const cellW = (plotW - gapX * (numSubjects - 1)) / numSubjects;
-      const cellH = (plotH - gapY * (numClips - 1)) / numClips;
-
-      // Left class-label bar indicator (half clips Label A, half Label B)
-      const halfClips = numClips / 2;
-      const midRowY = padTop + halfClips * (cellH + gapY) - gapY / 2;
-
-      ctx.strokeStyle = 'rgba(126, 231, 255, 0.22)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([3, 3]);
-      ctx.beginPath();
-      ctx.moveTo(padLeft - 8, midRowY);
-      ctx.lineTo(padLeft + plotW, midRowY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Draw clip rows & trial cells
-      for (let c = 0; c < numClips; c++) {
-        const ry = padTop + c * (cellH + gapY);
-
-        // Clip class tag dot on left margin
-        ctx.fillStyle = c < halfClips ? 'rgba(126, 231, 255, 0.72)' : 'rgba(255, 189, 115, 0.78)';
-        ctx.fillRect(padLeft - 9, ry + 1, 4, Math.max(2, cellH - 2));
-
-        // Subtle row label (sparse if many clips)
-        if (!compact && (numClips <= 14 || c % 2 === 0)) {
-          ctx.font = canvasFont(400, '9px');
-          ctx.fillStyle = 'rgba(155, 183, 204, 0.65)';
-          ctx.textAlign = 'right';
-          ctx.fillText('C' + (c + 1), padLeft - 14, ry + cellH * 0.72);
-        }
-
-        // Highlight entire held-out clip rows when in held-out mode
-        if (!isLeaky && grid.heldClips && grid.heldClips[c]) {
-          drawRoundedRect(ctx, padLeft - 3, ry - 1.5, plotW + 6, cellH + 3, 4);
-          ctx.strokeStyle = 'rgba(69, 227, 196, 0.55)';
-          ctx.lineWidth = 1.1;
-          ctx.stroke();
-        }
-      }
-
-      for (let i = 0; i < grid.cells.length; i++) {
-        const cell = grid.cells[i];
-        const x = padLeft + cell.subject * (cellW + gapX);
-        const y = padTop + cell.clip * (cellH + gapY);
-        const isTest = isLeaky ? cell.inTestLeaky : cell.inTestHeldOut;
-        const isCorrect = isLeaky ? cell.correctLeaky : cell.correctHeldOut;
-
-        const r = Math.min(3.5, cellH * 0.25);
-        drawRoundedRect(ctx, x, y, cellW, cellH, r);
-
-        if (!isTest) {
-          ctx.fillStyle = 'rgba(126, 231, 255, 0.13)';
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(126, 231, 255, 0.2)';
-          ctx.lineWidth = 0.8;
-          ctx.stroke();
-        } else if (isCorrect) {
-          ctx.fillStyle = 'rgba(69, 227, 196, 0.84)';
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(236, 246, 255, 0.65)';
-          ctx.lineWidth = 0.9;
-          ctx.stroke();
-        } else {
-          ctx.fillStyle = 'rgba(255, 123, 147, 0.84)';
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(255, 220, 228, 0.65)';
-          ctx.lineWidth = 0.9;
-          ctx.stroke();
-        }
-      }
-
-      // Axis labels
-      ctx.font = canvasFont(500, '9.5px');
-      ctx.fillStyle = 'rgba(155, 183, 204, 0.78)';
-      ctx.textAlign = 'center';
-      ctx.fillText(t('demoA_axis_subjects'), padLeft + plotW / 2, height - 8);
-
-      ctx.save();
-      ctx.translate(12, padTop + plotH / 2);
-      ctx.rotate(-Math.PI / 2);
-      ctx.fillText(t('demoA_axis_clips'), 0, 0);
-      ctx.restore();
-    }
-
-    function recompute() {
-      if (computeRaf) {
-        window.cancelAnimationFrame(computeRaf);
-        computeRaf = 0;
-      }
-      state.result = runLeakageSimulation({
-        numClips: state.numClips,
-        noiseLevel: state.noiseLevel,
-        numSubjects: 10,
-        numFeatures: 18,
-        numRuns: 20,
-        seed: state.seed
-      });
-      updateUI();
-    }
-
-    function scheduleRecompute() {
-      if (!computeRaf) {
-        computeRaf = window.requestAnimationFrame(recompute);
-      }
-    }
-
-    clipsSlider.addEventListener('input', function () {
-      state.numClips = parseInt(clipsSlider.value, 10) || 12;
-      if (clipsOut) clipsOut.textContent = String(state.numClips);
-      syncRangeTrack(clipsSlider);
-      scheduleRecompute();
-    });
-
-    clipsSlider.addEventListener('change', function () {
-      state.numClips = parseInt(clipsSlider.value, 10) || 12;
-      recompute();
-      announceStatus(false);
-    });
-
-    noiseSlider.addEventListener('input', function () {
-      state.noiseLevel = parseFloat(noiseSlider.value) || 0.8;
-      if (noiseOut) noiseOut.textContent = state.noiseLevel.toFixed(2);
-      syncRangeTrack(noiseSlider);
-      scheduleRecompute();
-    });
-
-    noiseSlider.addEventListener('change', function () {
-      state.noiseLevel = parseFloat(noiseSlider.value) || 0.8;
-      recompute();
-      announceStatus(false);
-    });
-
-    splitBtns.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        const mode = btn.getAttribute('data-split');
-        if (mode && mode !== state.splitMode) {
-          state.splitMode = mode;
-          updateUI();
-          announceStatus(true);
-        }
-      });
-    });
-
-    if (rerunBtn) {
-      rerunBtn.addEventListener('click', function () {
-        let nextSeed = randomSeed();
-        if (nextSeed === state.seed) {
-          nextSeed = (nextSeed + 1) >>> 0;
-        }
-        state.seed = nextSeed;
-        recompute();
-        announceStatus(true);
-      });
-    }
-
-    function resize() {
-      const dims = setupCanvas(canvas);
-      width = dims.width;
-      height = dims.height;
-      drawMatrix();
-    }
-
-    if (typeof ResizeObserver === 'function') {
-      new ResizeObserver(resize).observe(canvas);
-    } else {
-      window.addEventListener('resize', resize);
-    }
-
-    onLangChange(function () {
-      updateUI();
-      if (liveStatusEl && liveStatusEl.textContent) {
-        announceStatus(true);
-      }
-    });
-
-    recompute();
-    resize();
-    return { resize: resize, render: drawMatrix };
-  }
-
-  /* ========================================================================
-     10. Interactive Demo B — Tab 1: Emotion in VAD Space (illustrative)
-     ======================================================================== */
-
-  function initVADDemo() {
-    const canvas = document.getElementById('vad-canvas');
+    // Probe pane controls
     const domSlider = document.getElementById('vad-dominance');
     const domOutput = document.getElementById('vad-dom-output');
+    const kSlider = document.getElementById('vad-k-slider');
+    const kOutput = document.getElementById('vad-k-output');
     const nearestWordEl = document.getElementById('vad-nearest-word');
     const nearestDistEl = document.getElementById('vad-nearest-dist');
     const valVEl = document.getElementById('vad-val-v');
     const valAEl = document.getElementById('vad-val-a');
     const valDEl = document.getElementById('vad-val-d');
     const neighborsListEl = document.getElementById('vad-neighbors-list');
-    const presetButtons = Array.from(document.querySelectorAll('.preset-btn[data-emotion]'));
 
-    if (!canvas || !domSlider) return null;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
+    // Compare pane controls
+    const cmpAInput = document.getElementById('vad-cmp-a');
+    const cmpAList = document.getElementById('vad-cmp-a-list');
+    const cmpBInput = document.getElementById('vad-cmp-b');
+    const cmpBList = document.getElementById('vad-cmp-b-list');
+    const cmpSwapBtn = document.getElementById('vad-cmp-swap');
+    const cmpPresetBtns = Array.from(document.querySelectorAll('#vad-cmp-presets .preset-btn[data-pair]'));
+    const cmpPairLabelEl = document.getElementById('vad-cmp-pair-label');
+    const cmpDistEl = document.getElementById('vad-cmp-dist');
+    const cmpCoordsPairEl = document.getElementById('vad-cmp-coords-pair');
+    const cmpDeltaRowsEl = document.getElementById('vad-cmp-delta-rows');
 
-    // Approximate illustrative V, A, D coordinates in [-1, 1] (see NRC-VAD lexicon for real norms)
-    const emotions = [
-      { id: 'joy',         v:  0.84, a:  0.52, d:  0.58, ox:  0, oy: -14, align: 'center' },
-      { id: 'excitement',  v:  0.74, a:  0.86, d:  0.52, ox: -8, oy: -12, align: 'right'  },
-      { id: 'awe',         v:  0.46, a:  0.64, d: -0.34, ox:  0, oy: -14, align: 'center' },
-      { id: 'pride',       v:  0.66, a:  0.20, d:  0.82, ox: 10, oy:   4, align: 'left'   },
-      { id: 'relief',      v:  0.56, a: -0.28, d:  0.32, ox: -8, oy: -11, align: 'right'  },
-      { id: 'contentment', v:  0.76, a: -0.48, d:  0.46, ox:  0, oy:  17, align: 'center' },
-      { id: 'calm',        v:  0.42, a: -0.76, d:  0.30, ox:  0, oy:  17, align: 'center' },
-      { id: 'boredom',     v: -0.44, a: -0.76, d: -0.24, ox:  0, oy:  17, align: 'center' },
-      { id: 'sadness',     v: -0.78, a: -0.46, d: -0.60, ox:  0, oy:  17, align: 'center' },
-      { id: 'anxiety',     v: -0.54, a:  0.52, d: -0.54, ox: 10, oy:  13, align: 'left'   },
-      { id: 'fear',        v: -0.84, a:  0.72, d: -0.74, ox:  0, oy:  18, align: 'center' },
-      { id: 'anger',       v: -0.72, a:  0.84, d:  0.52, ox: 10, oy: -10, align: 'left'   }
+    // Blend pane controls
+    const blendInputs = [
+      document.getElementById('vad-blend-w1'),
+      document.getElementById('vad-blend-w2'),
+      document.getElementById('vad-blend-w3')
     ];
+    const blendLists = [
+      document.getElementById('vad-blend-w1-list'),
+      document.getElementById('vad-blend-w2-list'),
+      document.getElementById('vad-blend-w3-list')
+    ];
+    const blendSliders = [
+      document.getElementById('vad-blend-wt1'),
+      document.getElementById('vad-blend-wt2'),
+      document.getElementById('vad-blend-wt3')
+    ];
+    const blendPcts = [
+      document.getElementById('vad-blend-pct1'),
+      document.getElementById('vad-blend-pct2'),
+      document.getElementById('vad-blend-pct3')
+    ];
+    const blendClear3Btn = document.getElementById('vad-blend-clear3');
+    const blendPresetBtns = Array.from(document.querySelectorAll('#vad-blend-presets .preset-btn[data-blend]'));
+    const blendTopWordEl = document.getElementById('vad-blend-top-word');
+    const blendTopDistEl = document.getElementById('vad-blend-top-dist');
+    const blendVEl = document.getElementById('vad-blend-v');
+    const blendAEl = document.getElementById('vad-blend-a');
+    const blendDEl = document.getElementById('vad-blend-d');
+    const blendNeighborsListEl = document.getElementById('vad-blend-neighbors-list');
 
-    function emotionLabel(em) {
-      return t('vad_em_' + em.id);
-    }
+    let lexicon = createBuiltInLexicon();
 
     const state = {
-      v: 0.65,
-      a: 0.45,
-      d: 0.50,
-      dragging: false,
-      pointerId: null
+      mode: 'probe', // 'probe' | 'compare' | 'blend'
+      dragMode: 'orbit', // 'orbit' | 'probe'
+      v: 0.84,
+      a: 0.52,
+      d: 0.58,
+      k: kSlider ? parseInt(kSlider.value, 10) || 8 : 8,
+      selectedWord: null,
+      pinnedTerms: [], // array of lowercase terms
+      quadrant: 'all',
+      domRange: 'all',
+      yaw: 0.34,
+      pitch: 0.22,
+      zoom: 1.0,
+      activeViewPreset: 'iso',
+      compareA: 'joy',
+      compareB: 'sadness',
+      blendTerms: ['joy', 'sadness', ''],
+      blendWeights: [50, 50, 0],
+      lastErrorFile: ''
     };
+
+    // Pre-allocated typed buffers for up to 3000 cloud points (zero GC per frame)
+    const MAX_CLOUD = 3000;
+    const bufScreenX = new Float32Array(MAX_CLOUD);
+    const bufScreenY = new Float32Array(MAX_CLOUD);
+    const bufDepth = new Float32Array(MAX_CLOUD);
+    const bufRadius = new Float32Array(MAX_CLOUD);
+    const bufBucket = new Uint8Array(MAX_CLOUD);
+    const bufMatch = new Uint8Array(MAX_CLOUD);
+    const cloudBucketCounts = new Int32Array(16);
+
+    // Precomputed bucket styles: 4 depth layers x 4 quadrants (Q1 cyan, Q2 coral, Q3 periwinkle, Q4 teal)
+    const QUAD_RGB = [
+      '126, 231, 255', // 0: Q1 (+V, +A)
+      '255, 123, 147', // 1: Q2 (-V, +A)
+      '142, 168, 224', // 2: Q3 (-V, -A)
+      '69, 227, 196'   // 3: Q4 (+V, -A)
+    ];
+    const DEPTH_ALPHA = [0.24, 0.42, 0.62, 0.84];
 
     let width = 0;
     let height = 0;
-    let animTarget = null;
+    let renderRaf = 0;
     let animRaf = 0;
+    let animTarget = null;
+    let lastNeighbors = [];
+    let lastBlendNeighbors = [];
+    let lastBlendResult = null;
+    let lastCompareResult = null;
+    let clickablePoints = []; // [{ x, y, item }] for canvas hit-testing
 
-    function getPlotBounds() {
-      const padLeft = width < 400 ? 34 : 44;
-      const padRight = width < 400 ? 22 : 30;
-      const padTop = 30;
-      const padBottom = 38;
+    // Initialize default selected word to joy
+    state.selectedWord = lookupTerm(lexicon, 'joy');
+
+    function isBuiltInMode() {
+      return Boolean(lexicon && lexicon.meta && lexicon.meta.isBuiltIn);
+    }
+
+    // Per brief B.4: English term with optional JA/ZH gloss ONLY for built-in illustrative anchors
+    function formatTermDisplay(term) {
+      if (!term) return '';
+      if (isBuiltInMode() && currentLang !== 'en') {
+        const key = 'vad_em_' + term.toLowerCase();
+        const dict = I18N[currentLang];
+        if (dict && Object.prototype.hasOwnProperty.call(dict, key)) {
+          return term + ' (' + dict[key] + ')';
+        }
+      }
+      return term;
+    }
+
+    function getActiveFilter() {
       return {
-        left: padLeft,
-        right: width - padRight,
-        top: padTop,
-        bottom: height - padBottom,
-        w: Math.max(10, width - padLeft - padRight),
-        h: Math.max(10, height - padTop - padBottom)
+        quadrant: state.quadrant,
+        domRange: state.domRange
       };
     }
 
-    function vaToCanvas(v, a, bounds) {
-      const x = bounds.left + ((v + 1) / 2) * bounds.w;
-      const y = bounds.top + ((1 - a) / 2) * bounds.h;
-      return { x: x, y: y };
+    function announce(msg) {
+      if (liveStatusEl && msg) {
+        liveStatusEl.textContent = msg;
+      }
     }
 
-    function canvasToVA(cx, cy, bounds) {
-      const v = clamp(((cx - bounds.left) / bounds.w) * 2 - 1, -1, 1);
-      const a = clamp(1 - ((cy - bounds.top) / bounds.h) * 2, -1, 1);
-      return { v: v, a: a };
+    /* ---------------- 3D Math & Projection ---------------- */
+
+    const CAM_DIST = 3.8;
+
+    function getSceneGeom() {
+      const cx = width * 0.5;
+      const cy = height * 0.52;
+      const baseScale = Math.min(width, height) * 0.365 * state.zoom;
+      const cosY = Math.cos(state.yaw);
+      const sinY = Math.sin(state.yaw);
+      const cosP = Math.cos(state.pitch);
+      const sinP = Math.sin(state.pitch);
+      return {
+        cx: cx,
+        cy: cy,
+        scale: baseScale,
+        cosY: cosY,
+        sinY: sinY,
+        cosP: cosP,
+        sinP: sinP
+      };
     }
 
-    function computeRankedEmotions() {
-      return emotions
-        .map(function (em) {
-          const dist = Math.hypot(state.v - em.v, state.a - em.a, state.d - em.d);
-          return { emotion: em, dist: dist };
+    function project3D(v, a, d, g) {
+      const x1 = v * g.cosY + d * g.sinY;
+      const z1 = -v * g.sinY + d * g.cosY;
+      const y2 = a * g.cosP - z1 * g.sinP;
+      const z2 = a * g.sinP + z1 * g.cosP;
+      const persp = CAM_DIST / (CAM_DIST - z2);
+      return {
+        x: g.cx + x1 * persp * g.scale,
+        y: g.cy - y2 * persp * g.scale,
+        z: z2,
+        persp: persp
+      };
+    }
+
+    // Exact inverse projection from screen (sx, sy) onto plane D = dVal
+    function unprojectToVAPlane(sx, sy, dVal, g) {
+      const u = (sx - g.cx) / g.scale;
+      const w = (g.cy - sy) / g.scale;
+      const C = CAM_DIST;
+      const cY = g.cosY;
+      const sY = g.sinY;
+      const cP = g.cosP;
+      const sP = g.sinP;
+
+      const m11 = C * cY - u * sY * cP;
+      const m12 = u * sP;
+      const b1 = u * C - (C * sY + u * cY * cP) * dVal;
+
+      const m21 = C * sY * sP - w * sY * cP;
+      const m22 = C * cP + w * sP;
+      const b2 = w * C - (-C * cY * sP + w * cY * cP) * dVal;
+
+      const det = m11 * m22 - m12 * m21;
+      if (Math.abs(det) < 1e-4) return null;
+
+      const v = (b1 * m22 - m12 * b2) / det;
+      const a = (m11 * b2 - b1 * m21) / det;
+      return {
+        v: clamp(v, -1, 1),
+        a: clamp(a, -1, 1)
+      };
+    }
+
+    /* ---------------- Provenance Badge, Status & Chips ---------------- */
+
+    function updateLexiconBadges() {
+      const meta = lexicon.meta;
+      const nStr = formatInt(lexicon.size);
+
+      if (dataBadgeEl) {
+        dataBadgeEl.classList.toggle('is-loaded', !meta.isBuiltIn);
+        if (meta.isBuiltIn) {
+          dataBadgeEl.textContent = t('vad_badge_illustrative');
+        } else if (meta.rescaled) {
+          dataBadgeEl.textContent = t('vad_badge_loaded_v1').replace('{n}', nStr);
+        } else {
+          dataBadgeEl.textContent = t('vad_badge_loaded_v2').replace('{n}', nStr);
+        }
+      }
+
+      if (loadStatusEl) {
+        if (state.lastErrorFile) {
+          loadStatusEl.classList.remove('is-loaded');
+          loadStatusEl.classList.add('is-error');
+          loadStatusEl.textContent = t('vad_status_error').replace('{name}', state.lastErrorFile);
+        } else if (meta.isBuiltIn) {
+          loadStatusEl.classList.remove('is-loaded', 'is-error');
+          loadStatusEl.textContent = t('vad_status_illustrative').replace('{n}', nStr);
+        } else {
+          loadStatusEl.classList.remove('is-error');
+          loadStatusEl.classList.add('is-loaded');
+          const key = meta.rescaled ? 'vad_status_loaded_v1' : 'vad_status_loaded_v2';
+          loadStatusEl.textContent = t(key).replace('{n}', nStr);
+        }
+      }
+
+      if (resetLexBtn) {
+        resetLexBtn.hidden = meta.isBuiltIn;
+      }
+
+      if (cloudMetaEl) {
+        const shown = lexicon.cloudIndices.length;
+        if (shown < lexicon.size) {
+          cloudMetaEl.textContent = t('vad_cloud_sampled')
+            .replace('{shown}', formatInt(shown))
+            .replace('{total}', nStr);
+        } else {
+          cloudMetaEl.textContent = t('vad_cloud_all').replace('{n}', nStr);
+        }
+      }
+
+      updateQuickChips();
+      updateFilterCount();
+    }
+
+    function updateQuickChips() {
+      const selectedLower = state.selectedWord ? state.selectedWord.term.toLowerCase() : '';
+      for (let i = 0; i < quickChipBtns.length; i++) {
+        const btn = quickChipBtns[i];
+        const term = btn.getAttribute('data-term') || '';
+        const lower = term.toLowerCase();
+        const exists = lexicon.termIndex.has(lower);
+        btn.disabled = !exists;
+        btn.setAttribute('aria-disabled', exists ? 'false' : 'true');
+        btn.classList.toggle('is-active', exists && lower === selectedLower);
+        btn.textContent = exists ? formatTermDisplay(term) : term;
+        if (!exists) {
+          btn.title = t('vad_chip_need_lex').replace('{term}', term);
+        } else {
+          btn.removeAttribute('title');
+        }
+      }
+    }
+
+    function updateFilterCount() {
+      if (!filterCountEl) return;
+      const matching = countMatchingTerms(lexicon, getActiveFilter());
+      filterCountEl.textContent = t('vad_filter_count_fmt')
+        .replace('{shown}', formatInt(matching))
+        .replace('{total}', formatInt(lexicon.size));
+    }
+
+    function renderPinnedBar() {
+      if (!pinnedWrap || !pinnedListEl) return;
+      if (!state.pinnedTerms.length) {
+        pinnedWrap.hidden = true;
+        pinnedListEl.innerHTML = '';
+        return;
+      }
+      pinnedWrap.hidden = false;
+      pinnedListEl.innerHTML = state.pinnedTerms
+        .map(function (lower) {
+          const item = lookupTerm(lexicon, lower);
+          const label = item ? formatTermDisplay(item.term) : lower;
+          const aria = t('vad_unpin_aria').replace('{term}', item ? item.term : lower);
+          return (
+            '<span class="vad-pin-chip">' +
+            '<span>' + escapeHtml(label) + '</span>' +
+            '<button type="button" data-unpin="' + escapeHtml(lower) + '" aria-label="' + escapeHtml(aria) + '">×</button>' +
+            '</span>'
+          );
         })
-        .sort(function (a, b) {
-          return a.dist - b.dist;
-        });
+        .join('');
     }
 
-    function updateReadouts(ranked) {
-      const top = ranked[0];
-      if (nearestWordEl) nearestWordEl.textContent = emotionLabel(top.emotion);
-      if (nearestDistEl) nearestDistEl.textContent = 'd = ' + top.dist.toFixed(2);
+    function togglePinTerm(term) {
+      const item = lookupTerm(lexicon, term);
+      if (!item) return;
+      const lower = item.term.toLowerCase();
+      const idx = state.pinnedTerms.indexOf(lower);
+      if (idx === -1) {
+        if (state.pinnedTerms.length >= 8) state.pinnedTerms.shift();
+        state.pinnedTerms.push(lower);
+      } else {
+        state.pinnedTerms.splice(idx, 1);
+      }
+      renderPinnedBar();
+      scheduleRender();
+    }
+
+    function ensurePinnedTerm(term) {
+      const item = lookupTerm(lexicon, term);
+      if (!item) return;
+      const lower = item.term.toLowerCase();
+      if (state.pinnedTerms.indexOf(lower) === -1) {
+        if (state.pinnedTerms.length >= 8) state.pinnedTerms.shift();
+        state.pinnedTerms.push(lower);
+        renderPinnedBar();
+      }
+    }
+
+    /* ---------------- Mode Compute & Readouts ---------------- */
+
+    function focusWord(item, pinIt) {
+      if (!item) return;
+      state.selectedWord = item;
+      if (searchInput) searchInput.value = item.term;
+      if (pinIt) ensurePinnedTerm(item.term);
+      if (state.mode !== 'probe') {
+        selectExplorerMode('probe', false);
+      }
+      animateProbeTo(item.v, item.a, item.d);
+      updateQuickChips();
+    }
+
+    function renderNeighborList(ulEl, list) {
+      if (!ulEl) return;
+      if (!list || !list.length) {
+        ulEl.innerHTML = '<li class="neighbor-empty">' + escapeHtml(t('vad_no_matches')) + '</li>';
+        return;
+      }
+      ulEl.innerHTML = list
+        .map(function (item) {
+          const sim = clamp((1 - item.dist / 2.2) * 100, 4, 100);
+          const disp = formatTermDisplay(item.term);
+          return (
+            '<li class="neighbor-item" data-pick-term="' +
+            escapeHtml(item.term) +
+            '" title="V ' +
+            formatSigned(item.v, 2) +
+            ', A ' +
+            formatSigned(item.a, 2) +
+            ', D ' +
+            formatSigned(item.d, 2) +
+            '">' +
+            '<span class="neighbor-name">' +
+            escapeHtml(disp) +
+            '</span>' +
+            '<span class="neighbor-bar-track"><span class="neighbor-bar-fill" style="width:' +
+            sim.toFixed(1) +
+            '%"></span></span>' +
+            '<span class="neighbor-dist">d=' +
+            item.dist.toFixed(3) +
+            '</span>' +
+            '</li>'
+          );
+        })
+        .join('');
+    }
+
+    function updateProbeReadouts() {
+      const filter = getActiveFilter();
+      lastNeighbors = findKNearest(lexicon, { v: state.v, a: state.a, d: state.d }, state.k, filter);
+      const top = lastNeighbors[0] || null;
+
+      if (nearestWordEl) {
+        nearestWordEl.textContent = top ? formatTermDisplay(top.term) : '—';
+      }
+      if (nearestDistEl) {
+        nearestDistEl.textContent = top ? 'd = ' + top.dist.toFixed(3) : 'd = —';
+      }
       if (valVEl) valVEl.textContent = formatSigned(state.v, 2);
       if (valAEl) valAEl.textContent = formatSigned(state.a, 2);
       if (valDEl) valDEl.textContent = formatSigned(state.d, 2);
       if (domOutput) domOutput.textContent = formatSigned(state.d, 2);
+      if (domSlider) {
+        domSlider.value = state.d.toFixed(2);
+        syncRangeTrack(domSlider);
+      }
+      if (kOutput) kOutput.textContent = String(state.k);
+      if (kSlider) {
+        kSlider.value = String(state.k);
+        syncRangeTrack(kSlider);
+      }
 
-      domSlider.value = state.d.toFixed(2);
-      syncRangeTrack(domSlider);
+      renderNeighborList(neighborsListEl, lastNeighbors);
+    }
 
-      presetButtons.forEach(function (btn) {
-        btn.classList.toggle('is-active', btn.getAttribute('data-emotion') === top.emotion.id);
-      });
+    function updateCompareReadouts() {
+      const wordA = lookupTerm(lexicon, state.compareA);
+      const wordB = lookupTerm(lexicon, state.compareB);
+      lastCompareResult = wordA && wordB ? compareWords(wordA, wordB) : null;
 
-      if (neighborsListEl) {
-        const html = ranked
-          .slice(0, 4)
-          .map(function (item) {
-            const sim = clamp((1 - item.dist / 2.2) * 100, 4, 100);
+      if (!lastCompareResult) {
+        if (cmpPairLabelEl) cmpPairLabelEl.textContent = '—';
+        if (cmpDistEl) cmpDistEl.textContent = '—';
+        if (cmpCoordsPairEl) {
+          cmpCoordsPairEl.innerHTML = '<span class="neighbor-empty">' + escapeHtml(t('vad_cmp_missing')) + '</span>';
+        }
+        if (cmpDeltaRowsEl) cmpDeltaRowsEl.innerHTML = '';
+        return;
+      }
+
+      const r = lastCompareResult;
+      const labelA = formatTermDisplay(r.a.term);
+      const labelB = formatTermDisplay(r.b.term);
+
+      if (cmpPairLabelEl) cmpPairLabelEl.textContent = labelA + ' → ' + labelB;
+      if (cmpDistEl) cmpDistEl.textContent = 'd = ' + r.dist.toFixed(3);
+      if (cmpCoordsPairEl) {
+        cmpCoordsPairEl.innerHTML =
+          '<div class="vad-cmp-point-line"><span class="vad-dot-tag is-a">' +
+          escapeHtml(labelA) +
+          '</span><span>(' +
+          formatSigned(r.a.v, 2) +
+          ', ' +
+          formatSigned(r.a.a, 2) +
+          ', ' +
+          formatSigned(r.a.d, 2) +
+          ')</span></div>' +
+          '<div class="vad-cmp-point-line"><span class="vad-dot-tag is-b">' +
+          escapeHtml(labelB) +
+          '</span><span>(' +
+          formatSigned(r.b.v, 2) +
+          ', ' +
+          formatSigned(r.b.a, 2) +
+          ', ' +
+          formatSigned(r.b.d, 2) +
+          ')</span></div>';
+      }
+
+      if (cmpDeltaRowsEl) {
+        const axes = [
+          { name: 'ΔV', val: r.dv },
+          { name: 'ΔA', val: r.da },
+          { name: 'ΔD', val: r.dd }
+        ];
+        cmpDeltaRowsEl.innerHTML = axes
+          .map(function (ax) {
+            const pct = clamp((Math.abs(ax.val) / 2) * 50, 1, 50);
+            const left = ax.val >= 0 ? 50 : 50 - pct;
+            const cls = ax.val >= 0 ? 'is-pos' : 'is-neg';
             return (
-              '<li class="neighbor-item">' +
-              '<span class="neighbor-name">' + emotionLabel(item.emotion) + '</span>' +
-              '<span class="neighbor-bar-track"><span class="neighbor-bar-fill" style="width:' +
-              sim.toFixed(1) +
+              '<div class="vad-delta-row">' +
+              '<span class="vad-delta-name">' + ax.name + '</span>' +
+              '<span class="vad-delta-track"><span class="vad-delta-fill ' +
+              cls +
+              '" style="left:' +
+              left.toFixed(1) +
+              '%;width:' +
+              pct.toFixed(1) +
               '%"></span></span>' +
-              '<span class="neighbor-dist">d=' + item.dist.toFixed(2) + '</span>' +
-              '</li>'
+              '<span class="vad-delta-val">' + formatSigned(ax.val, 3) + '</span>' +
+              '</div>'
             );
           })
           .join('');
-        neighborsListEl.innerHTML = html;
       }
     }
 
-    function render() {
-      const ranked = computeRankedEmotions();
-      updateReadouts(ranked);
+    function updateBlendReadouts() {
+      const slots = [];
+      let totalActiveWeight = 0;
+
+      for (let i = 0; i < 3; i++) {
+        const wSlider = blendSliders[i];
+        const wt = state.blendWeights[i];
+        if (wSlider) {
+          wSlider.value = String(wt);
+          syncRangeTrack(wSlider);
+        }
+        const item = lookupTerm(lexicon, state.blendTerms[i]);
+        if (item && wt > 0) {
+          slots.push({
+            slotIndex: i,
+            index: item.index,
+            term: item.term,
+            v: item.v,
+            a: item.a,
+            d: item.d,
+            weight: wt
+          });
+          totalActiveWeight += wt;
+        }
+      }
+
+      // Show normalized percentage per slot
+      for (let i = 0; i < 3; i++) {
+        if (!blendPcts[i]) continue;
+        const found = slots.find(function (s) { return s.slotIndex === i; });
+        if (found && totalActiveWeight > 0) {
+          blendPcts[i].textContent = Math.round((found.weight / totalActiveWeight) * 100) + '%';
+        } else {
+          blendPcts[i].textContent = '0%';
+        }
+      }
+
+      if (slots.length < 2) {
+        lastBlendResult = null;
+        lastBlendNeighbors = [];
+        if (blendTopWordEl) blendTopWordEl.textContent = '—';
+        if (blendTopDistEl) blendTopDistEl.textContent = 'd = —';
+        if (blendVEl) blendVEl.textContent = '0.00';
+        if (blendAEl) blendAEl.textContent = '0.00';
+        if (blendDEl) blendDEl.textContent = '0.00';
+        if (blendNeighborsListEl) {
+          blendNeighborsListEl.innerHTML =
+            '<li class="neighbor-empty">' + escapeHtml(t('vad_blend_missing')) + '</li>';
+        }
+        return;
+      }
+
+      lastBlendResult = blendWords(slots);
+      const exclude = new Set(slots.map(function (s) { return s.term.toLowerCase(); }));
+      const filter = Object.assign({}, getActiveFilter(), { excludeTerms: exclude });
+      lastBlendNeighbors = findKNearest(lexicon, lastBlendResult, state.k, filter);
+
+      const top = lastBlendNeighbors[0] || null;
+      if (blendTopWordEl) blendTopWordEl.textContent = top ? formatTermDisplay(top.term) : '—';
+      if (blendTopDistEl) blendTopDistEl.textContent = top ? 'd = ' + top.dist.toFixed(3) : 'd = —';
+      if (blendVEl) blendVEl.textContent = formatSigned(lastBlendResult.v, 2);
+      if (blendAEl) blendAEl.textContent = formatSigned(lastBlendResult.a, 2);
+      if (blendDEl) blendDEl.textContent = formatSigned(lastBlendResult.d, 2);
+
+      renderNeighborList(blendNeighborsListEl, lastBlendNeighbors);
+    }
+
+    /* ---------------- Histograms & Percentiles ---------------- */
+
+    function getHistogramFocus() {
+      if (state.mode === 'compare' && lastCompareResult) {
+        return {
+          label: formatTermDisplay(lastCompareResult.a.term) + ' / ' + formatTermDisplay(lastCompareResult.b.term),
+          primary: lastCompareResult.a,
+          secondary: lastCompareResult.b
+        };
+      }
+      if (state.mode === 'blend' && lastBlendResult) {
+        return {
+          label: t('vad_blend_point_label'),
+          primary: lastBlendResult,
+          secondary: null
+        };
+      }
+      if (state.selectedWord) {
+        return {
+          label: formatTermDisplay(state.selectedWord.term),
+          primary: state.selectedWord,
+          secondary: null
+        };
+      }
+      return {
+        label: t('vad_probe_label'),
+        primary: { v: state.v, a: state.a, d: state.d },
+        secondary: null
+      };
+    }
+
+    const histDims = { v: null, a: null, d: null };
+
+    function resizeHistograms() {
+      if (histCanvases.v) histDims.v = setupCanvas(histCanvases.v);
+      if (histCanvases.a) histDims.a = setupCanvas(histCanvases.a);
+      if (histCanvases.d) histDims.d = setupCanvas(histCanvases.d);
+    }
+
+    function drawSingleHistogram(axisKey, counts, maxCount, primaryVal, secondaryVal, rgbColor) {
+      const canvasEl = histCanvases[axisKey];
+      if (!canvasEl) return;
+      let dims = histDims[axisKey];
+      if (!dims || dims.width < 10 || dims.height < 10) {
+        dims = setupCanvas(canvasEl);
+        histDims[axisKey] = dims;
+      }
+      const hCtx = dims.ctx;
+      const w = dims.width;
+      const h = dims.height;
+      if (!hCtx || w < 10 || h < 10) return;
+
+      hCtx.clearRect(0, 0, w, h);
+
+      const padTop = 6;
+      const padBottom = 12;
+      const plotH = Math.max(4, h - padTop - padBottom);
+      const bins = counts.length;
+      const barW = w / bins;
+
+      // Baseline axis
+      hCtx.strokeStyle = 'rgba(126, 231, 255, 0.16)';
+      hCtx.lineWidth = 1;
+      hCtx.beginPath();
+      hCtx.moveTo(0, padTop + plotH + 0.5);
+      hCtx.lineTo(w, padTop + plotH + 0.5);
+      hCtx.stroke();
+
+      // Zero tick
+      const zeroX = w * 0.5;
+      hCtx.strokeStyle = 'rgba(155, 183, 204, 0.2)';
+      hCtx.beginPath();
+      hCtx.moveTo(zeroX, padTop);
+      hCtx.lineTo(zeroX, padTop + plotH);
+      hCtx.stroke();
+
+      // Bars
+      if (maxCount > 0) {
+        hCtx.fillStyle = 'rgba(' + rgbColor + ', 0.42)';
+        for (let b = 0; b < bins; b++) {
+          const cnt = counts[b];
+          if (!cnt) continue;
+          const bh = Math.max(1.5, (cnt / maxCount) * plotH);
+          hCtx.fillRect(b * barW + 0.6, padTop + plotH - bh, Math.max(1, barW - 1.2), bh);
+        }
+      }
+
+      // Secondary marker (e.g., Compare Word B)
+      if (typeof secondaryVal === 'number' && Number.isFinite(secondaryVal)) {
+        const sx = clamp(((secondaryVal + 1) / 2) * w, 1.5, w - 1.5);
+        hCtx.strokeStyle = '#FFBD73';
+        hCtx.lineWidth = 1.6;
+        hCtx.beginPath();
+        hCtx.moveTo(sx, padTop - 2);
+        hCtx.lineTo(sx, padTop + plotH);
+        hCtx.stroke();
+      }
+
+      // Primary marker
+      if (typeof primaryVal === 'number' && Number.isFinite(primaryVal)) {
+        const px = clamp(((primaryVal + 1) / 2) * w, 1.5, w - 1.5);
+        hCtx.strokeStyle = '#ffffff';
+        hCtx.lineWidth = 2;
+        hCtx.beginPath();
+        hCtx.moveTo(px, padTop - 3);
+        hCtx.lineTo(px, padTop + plotH);
+        hCtx.stroke();
+
+        hCtx.fillStyle = 'rgb(' + rgbColor + ')';
+        hCtx.beginPath();
+        hCtx.arc(px, padTop, 3, 0, Math.PI * 2);
+        hCtx.fill();
+      }
+
+      // Tiny -1 / 0 / +1 labels
+      hCtx.font = canvasFont(400, '8.5px');
+      hCtx.fillStyle = 'rgba(155, 183, 204, 0.6)';
+      hCtx.textAlign = 'left';
+      hCtx.fillText('-1', 1, h - 1);
+      hCtx.textAlign = 'center';
+      hCtx.fillText('0', zeroX, h - 1);
+      hCtx.textAlign = 'right';
+      hCtx.fillText('+1', w - 1, h - 1);
+    }
+
+    function renderHistograms() {
+      const focus = getHistogramFocus();
+      const pcts = computePercentiles(lexicon, focus.primary);
+      const hist = lexicon.histograms;
+
+      if (histTargetEl) histTargetEl.textContent = focus.label;
+      if (pctVEl) {
+        pctVEl.textContent = t('vad_pct_fmt')
+          .replace('{val}', formatSigned(focus.primary.v, 2))
+          .replace('{pct}', String(Math.round(pcts.vPct)));
+      }
+      if (pctAEl) {
+        pctAEl.textContent = t('vad_pct_fmt')
+          .replace('{val}', formatSigned(focus.primary.a, 2))
+          .replace('{pct}', String(Math.round(pcts.aPct)));
+      }
+      if (pctDEl) {
+        pctDEl.textContent = t('vad_pct_fmt')
+          .replace('{val}', formatSigned(focus.primary.d, 2))
+          .replace('{pct}', String(Math.round(pcts.dPct)));
+      }
+
+      drawSingleHistogram(
+        'v',
+        hist.v,
+        hist.maxV,
+        focus.primary.v,
+        focus.secondary ? focus.secondary.v : null,
+        '126, 231, 255'
+      );
+      drawSingleHistogram(
+        'a',
+        hist.a,
+        hist.maxA,
+        focus.primary.a,
+        focus.secondary ? focus.secondary.a : null,
+        '69, 227, 196'
+      );
+      drawSingleHistogram(
+        'd',
+        hist.d,
+        hist.maxD,
+        focus.primary.d,
+        focus.secondary ? focus.secondary.d : null,
+        '255, 189, 115'
+      );
+    }
+
+    /* ---------------- 3D Scatter Canvas Rendering ---------------- */
+
+    const CUBE_VERTS = [
+      [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+      [-1, -1,  1], [1, -1,  1], [1, 1,  1], [-1, 1,  1]
+    ];
+    const CUBE_EDGES = [
+      [0, 1], [1, 2], [2, 3], [3, 0],
+      [4, 5], [5, 6], [6, 7], [7, 4],
+      [0, 4], [1, 5], [2, 6], [3, 7]
+    ];
+
+    function drawArrow3D(p0, p1, color, lineWidth) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = lineWidth;
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+
+      const dx = p1.x - p0.x;
+      const dy = p1.y - p0.y;
+      const len = Math.hypot(dx, dy);
+      if (len > 10) {
+        const ux = dx / len;
+        const uy = dy / len;
+        const head = 8;
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p1.x - ux * head - uy * 4.2, p1.y - uy * head + ux * 4.2);
+        ctx.lineTo(p1.x - ux * head + uy * 4.2, p1.y - uy * head - ux * 4.2);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawLabelPill(text, px, py, borderColor, textColor, placedRects, forceDraw) {
+      ctx.font = canvasFont(600, '10.5px');
+      const tw = ctx.measureText(text).width;
+      const pillW = tw + 12;
+      const pillH = 20;
+      let lx = px + 9;
+      let ly = py - pillH / 2;
+
+      if (lx + pillW > width - 8) {
+        lx = px - 9 - pillW;
+      }
+      lx = clamp(lx, 6, width - pillW - 6);
+      ly = clamp(ly, 6, height - pillH - 6);
+
+      if (!forceDraw && placedRects) {
+        for (let i = 0; i < placedRects.length; i++) {
+          const r = placedRects[i];
+          if (lx < r.x + r.w + 3 && lx + pillW + 3 > r.x && ly < r.y + r.h + 2 && ly + pillH + 2 > r.y) {
+            return false;
+          }
+        }
+      }
+
+      if (placedRects) {
+        placedRects.push({ x: lx, y: ly, w: pillW, h: pillH });
+      }
+
+      drawRoundedRect(ctx, lx, ly, pillW, pillH, 6);
+      ctx.fillStyle = 'rgba(4, 13, 25, 0.88)';
+      ctx.fill();
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = textColor;
+      ctx.textAlign = 'left';
+      ctx.fillText(text, lx + 6, ly + 13.5);
+      return true;
+    }
+
+    function draw3DScatter() {
       if (!width || !height || width < 10 || height < 10) return;
 
-      const bounds = getPlotBounds();
-      const top = ranked[0];
-      const top3Ids = {};
-      for (let i = 0; i < 3; i++) {
-        top3Ids[ranked[i].emotion.id] = i;
-      }
+      const g = getSceneGeom();
+      const filter = getActiveFilter();
+      const hasFilter = filter.quadrant !== 'all' || filter.domRange !== 'all';
 
       ctx.clearRect(0, 0, width, height);
+      clickablePoints = [];
 
-      const midX = bounds.left + bounds.w / 2;
-      const midY = bounds.top + bounds.h / 2;
+      // Subtle space vignette
+      const bgGrad = ctx.createRadialGradient(g.cx, g.cy, 20, g.cx, g.cy, Math.max(width, height) * 0.65);
+      bgGrad.addColorStop(0, 'rgba(13, 38, 62, 0.25)');
+      bgGrad.addColorStop(1, 'rgba(3, 10, 20, 0)');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, width, height);
 
-      ctx.fillStyle = 'rgba(126, 231, 255, 0.045)';
-      ctx.fillRect(midX, bounds.top, bounds.w / 2, bounds.h / 2);
-      ctx.fillStyle = 'rgba(69, 227, 196, 0.038)';
-      ctx.fillRect(midX, midY, bounds.w / 2, bounds.h / 2);
-      ctx.fillStyle = 'rgba(255, 123, 147, 0.042)';
-      ctx.fillRect(bounds.left, bounds.top, bounds.w / 2, bounds.h / 2);
-      ctx.fillStyle = 'rgba(102, 132, 156, 0.04)';
-      ctx.fillRect(bounds.left, midY, bounds.w / 2, bounds.h / 2);
+      // Quadrant hint labels in corners when nearly front-facing
+      if (Math.abs(state.yaw) < 0.25 && Math.abs(state.pitch) < 0.25) {
+        const compact = width < 440;
+        ctx.font = canvasFont(400, compact ? '8.5px' : '9px');
+        ctx.fillStyle = 'rgba(155, 183, 204, 0.34)';
+        ctx.textAlign = 'left';
+        ctx.fillText(compact ? '+A · −V' : t('vad_quad_tl'), 10, 18);
+        ctx.textAlign = 'right';
+        ctx.fillText(compact ? '+A · +V' : t('vad_quad_tr'), width - 10, 18);
+        ctx.textAlign = 'left';
+        ctx.fillText(compact ? '−A · −V' : t('vad_quad_bl'), 10, height - 10);
+        ctx.textAlign = 'right';
+        ctx.fillText(compact ? '−A · +V' : t('vad_quad_br'), width - 10, height - 10);
+      }
 
-      const ticks = [-1, -0.5, 0, 0.5, 1];
-      for (let i = 0; i < ticks.length; i++) {
-        const tv = ticks[i];
-        const ptH = vaToCanvas(tv, 0, bounds);
-        const ptV = vaToCanvas(0, tv, bounds);
-        const isZero = tv === 0;
+      // Project cube corners
+      const cubeProj = new Array(8);
+      for (let i = 0; i < 8; i++) {
+        const cv = CUBE_VERTS[i];
+        cubeProj[i] = project3D(cv[0], cv[1], cv[2], g);
+      }
 
-        ctx.strokeStyle = isZero ? 'rgba(126, 231, 255, 0.34)' : 'rgba(126, 231, 255, 0.1)';
-        ctx.lineWidth = isZero ? 1.25 : 1;
-
+      // Draw 3D bounding cube edges
+      for (let i = 0; i < CUBE_EDGES.length; i++) {
+        const p0 = cubeProj[CUBE_EDGES[i][0]];
+        const p1 = cubeProj[CUBE_EDGES[i][1]];
+        const avgZ = (p0.z + p1.z) * 0.5;
+        const alpha = avgZ > 0 ? 0.24 : 0.1;
+        ctx.strokeStyle = 'rgba(126, 231, 255, ' + alpha.toFixed(2) + ')';
+        ctx.lineWidth = avgZ > 0 ? 1.05 : 0.85;
         ctx.beginPath();
-        ctx.moveTo(ptH.x, bounds.top);
-        ctx.lineTo(ptH.x, bounds.bottom);
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.moveTo(bounds.left, ptV.y);
-        ctx.lineTo(bounds.right, ptV.y);
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
         ctx.stroke();
       }
 
-      ctx.strokeStyle = 'rgba(126, 231, 255, 0.2)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(bounds.left, bounds.top, bounds.w, bounds.h);
-
-      ctx.font = canvasFont(500, '10.5px');
-      ctx.fillStyle = 'rgba(155, 183, 204, 0.72)';
-
-      ctx.textAlign = 'left';
-      ctx.fillText('−1.0', bounds.left, bounds.bottom + 16);
-      ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(126, 231, 255, 0.85)';
-      ctx.fillText(t('vad_axis_v'), midX, bounds.bottom + 26);
-      ctx.fillStyle = 'rgba(155, 183, 204, 0.72)';
-      ctx.textAlign = 'right';
-      ctx.fillText('+1.0', bounds.right, bounds.bottom + 16);
-
-      ctx.textAlign = 'right';
-      ctx.fillText('+1', bounds.left - 8, bounds.top + 8);
-      ctx.fillText('0', bounds.left - 8, midY + 4);
-      ctx.fillText('−1', bounds.left - 8, bounds.bottom);
-
-      ctx.save();
-      ctx.translate(14, midY);
-      ctx.rotate(-Math.PI / 2);
-      ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(126, 231, 255, 0.85)';
-      ctx.fillText(t('vad_axis_a'), 0, 0);
-      ctx.restore();
-
-      const compact = width < 440;
-      ctx.font = canvasFont(400, compact ? '8.5px' : '9.5px');
-      ctx.fillStyle = 'rgba(155, 183, 204, 0.36)';
-      ctx.textAlign = 'left';
-      ctx.fillText(compact ? '+A · −V' : t('vad_quad_tl'), bounds.left + 8, bounds.top + 14);
-      ctx.textAlign = 'right';
-      ctx.fillText(compact ? '+A · +V' : t('vad_quad_tr'), bounds.right - 8, bounds.top + 14);
-      ctx.textAlign = 'left';
-      ctx.fillText(compact ? '−A · −V' : t('vad_quad_bl'), bounds.left + 8, bounds.bottom - 8);
-      ctx.textAlign = 'right';
-      ctx.fillText(compact ? '−A · +V' : t('vad_quad_br'), bounds.right - 8, bounds.bottom - 8);
-
-      const probe = vaToCanvas(state.v, state.a, bounds);
-
-      for (let i = 2; i >= 0; i--) {
-        const item = ranked[i];
-        const ep = vaToCanvas(item.emotion.v, item.emotion.a, bounds);
-        const isFirst = i === 0;
-        const alpha = isFirst ? 0.78 : i === 1 ? 0.32 : 0.16;
+      // Draw subtle D = state.d slice plane frame in Probe mode
+      if (state.mode === 'probe') {
+        const s0 = project3D(-1, -1, state.d, g);
+        const s1 = project3D(1, -1, state.d, g);
+        const s2 = project3D(1, 1, state.d, g);
+        const s3 = project3D(-1, 1, state.d, g);
 
         ctx.save();
-        ctx.strokeStyle = isFirst
-          ? 'rgba(126, 231, 255, ' + alpha + ')'
-          : 'rgba(155, 214, 236, ' + alpha + ')';
-        ctx.lineWidth = isFirst ? 1.8 : 1.1;
-        ctx.setLineDash(isFirst ? [5, 4] : [3, 5]);
+        ctx.fillStyle = 'rgba(126, 231, 255, 0.032)';
         ctx.beginPath();
-        ctx.moveTo(probe.x, probe.y);
-        ctx.lineTo(ep.x, ep.y);
+        ctx.moveTo(s0.x, s0.y);
+        ctx.lineTo(s1.x, s1.y);
+        ctx.lineTo(s2.x, s2.y);
+        ctx.lineTo(s3.x, s3.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(126, 231, 255, 0.22)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
         ctx.stroke();
         ctx.restore();
       }
 
-      for (let i = 0; i < emotions.length; i++) {
-        const em = emotions[i];
-        const pt = vaToCanvas(em.v, em.a, bounds);
-        const rank = top3Ids[em.id];
-        const isNearest = rank === 0;
-        const isTop3 = typeof rank === 'number';
-        const label = emotionLabel(em);
+      // Draw central 3D V / A / D axes
+      const origin = project3D(0, 0, 0, g);
+      const axVNeg = project3D(-1.08, 0, 0, g);
+      const axVPos = project3D(1.08, 0, 0, g);
+      const axANeg = project3D(0, -1.08, 0, g);
+      const axAPos = project3D(0, 1.08, 0, g);
+      const axDNeg = project3D(0, 0, -1.08, g);
+      const axDPos = project3D(0, 0, 1.08, g);
 
-        const domMatch = clamp(1 - Math.abs(state.d - em.d) / 2, 0, 1);
-        const dotR = isNearest ? 5.8 : 3.2 + domMatch * 2.2;
-        const dotAlpha = isNearest ? 1 : 0.34 + domMatch * 0.52;
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = 'rgba(126, 231, 255, 0.36)';
+      ctx.beginPath();
+      ctx.moveTo(axVNeg.x, axVNeg.y);
+      ctx.lineTo(axVPos.x, axVPos.y);
+      ctx.stroke();
 
-        if (isNearest) {
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, dotR + 6, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(126, 231, 255, 0.2)';
-          ctx.fill();
+      ctx.strokeStyle = 'rgba(69, 227, 196, 0.36)';
+      ctx.beginPath();
+      ctx.moveTo(axANeg.x, axANeg.y);
+      ctx.lineTo(axAPos.x, axAPos.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 189, 115, 0.38)';
+      ctx.beginPath();
+      ctx.moveTo(axDNeg.x, axDNeg.y);
+      ctx.lineTo(axDPos.x, axDPos.y);
+      ctx.stroke();
+
+      // Axis end labels
+      ctx.font = canvasFont(600, '10px');
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(126, 231, 255, 0.9)';
+      ctx.fillText('+V', clamp(axVPos.x, 16, width - 16), clamp(axVPos.y - 4, 14, height - 6));
+      ctx.fillStyle = 'rgba(126, 231, 255, 0.55)';
+      ctx.fillText('−V', clamp(axVNeg.x, 16, width - 16), clamp(axVNeg.y - 4, 14, height - 6));
+
+      ctx.fillStyle = 'rgba(69, 227, 196, 0.9)';
+      ctx.fillText('+A', clamp(axAPos.x, 16, width - 16), clamp(axAPos.y - 5, 14, height - 6));
+      ctx.fillStyle = 'rgba(69, 227, 196, 0.55)';
+      ctx.fillText('−A', clamp(axANeg.x, 16, width - 16), clamp(axANeg.y + 11, 14, height - 6));
+
+      if (Math.abs(state.yaw) > 0.08 || Math.abs(state.pitch) > 0.08) {
+        ctx.fillStyle = 'rgba(255, 189, 115, 0.92)';
+        ctx.fillText('+D', clamp(axDPos.x, 16, width - 16), clamp(axDPos.y - 4, 14, height - 6));
+        ctx.fillStyle = 'rgba(255, 189, 115, 0.55)';
+        ctx.fillText('−D', clamp(axDNeg.x, 16, width - 16), clamp(axDNeg.y + 10, 14, height - 6));
+      }
+
+      // Render sampled cloud (~3000 points max) with Dominance -> depth / size / brightness
+      const indices = lexicon.cloudIndices;
+      const m = Math.min(indices.length, MAX_CLOUD);
+      const vs = lexicon.v;
+      const as = lexicon.a;
+      const ds = lexicon.d;
+      const smallSet = m <= 80;
+
+      cloudBucketCounts.fill(0);
+      let unmatchedCount = 0;
+
+      for (let i = 0; i < m; i++) {
+        const idx = indices[i];
+        const v = vs[idx];
+        const a = as[idx];
+        const d = ds[idx];
+
+        const x1 = v * g.cosY + d * g.sinY;
+        const z1 = -v * g.sinY + d * g.cosY;
+        const y2 = a * g.cosP - z1 * g.sinP;
+        const z2 = a * g.sinP + z1 * g.cosP;
+        const persp = CAM_DIST / (CAM_DIST - z2);
+
+        const sx = g.cx + x1 * persp * g.scale;
+        const sy = g.cy - y2 * persp * g.scale;
+        bufScreenX[i] = sx;
+        bufScreenY[i] = sy;
+        bufDepth[i] = z2;
+
+        // Dominance controls size & brightness along with 3D perspective depth
+        const dNorm = (d + 1) * 0.5;
+        const baseR = smallSet ? 3.2 + dNorm * 3.0 : 1.15 + dNorm * 2.15;
+        bufRadius[i] = baseR * Math.min(1.45, Math.max(0.65, persp));
+
+        const matched = !hasFilter || matchesFilter(v, a, d, filter);
+        bufMatch[i] = matched ? 1 : 0;
+
+        if (!matched) {
+          unmatchedCount += 1;
+        } else {
+          const quad = v >= 0 ? (a >= 0 ? 0 : 3) : (a >= 0 ? 1 : 2);
+          // Combine dominance and screen depth for brightness band (0..3)
+          const brightMix = clamp(dNorm * 0.65 + ((z2 + 1.5) / 3) * 0.35, 0, 0.999);
+          const layer = Math.min(3, Math.floor(brightMix * 4));
+          const bId = layer * 4 + quad;
+          bufBucket[i] = bId;
+          cloudBucketCounts[bId] += 1;
         }
 
+        if (smallSet) {
+          clickablePoints.push({
+            x: sx,
+            y: sy,
+            item: { index: idx, term: lexicon.terms[idx], v: v, a: a, d: d }
+          });
+        }
+      }
+
+      // Draw filtered-out background ghost points first
+      if (unmatchedCount > 0) {
+        ctx.fillStyle = 'rgba(130, 160, 185, 0.055)';
+        if (smallSet) {
+          ctx.beginPath();
+          for (let i = 0; i < m; i++) {
+            if (bufMatch[i] === 0) {
+              const r = Math.max(1, bufRadius[i] * 0.72);
+              const x = bufScreenX[i];
+              const y = bufScreenY[i];
+              ctx.moveTo(x + r, y);
+              ctx.arc(x, y, r, 0, Math.PI * 2);
+            }
+          }
+          ctx.fill();
+        } else {
+          for (let i = 0; i < m; i++) {
+            if (bufMatch[i] === 0) {
+              const r = Math.max(1, bufRadius[i] * 0.72);
+              ctx.fillRect(bufScreenX[i] - r, bufScreenY[i] - r, r * 2, r * 2);
+            }
+          }
+        }
+      }
+
+      // Draw matching cloud points in 16 color/depth layers (back-to-front by layer 0..3)
+      for (let layer = 0; layer < 4; layer++) {
+        for (let quad = 0; quad < 4; quad++) {
+          const bId = layer * 4 + quad;
+          if (!cloudBucketCounts[bId]) continue;
+          const alpha = smallSet ? Math.min(0.95, DEPTH_ALPHA[layer] + 0.16) : DEPTH_ALPHA[layer];
+          ctx.fillStyle = 'rgba(' + QUAD_RGB[quad] + ', ' + alpha.toFixed(2) + ')';
+          if (smallSet) {
+            ctx.beginPath();
+            for (let i = 0; i < m; i++) {
+              if (bufMatch[i] === 1 && bufBucket[i] === bId) {
+                const r = bufRadius[i];
+                const x = bufScreenX[i];
+                const y = bufScreenY[i];
+                ctx.moveTo(x + r, y);
+                ctx.arc(x, y, r, 0, Math.PI * 2);
+              }
+            }
+            ctx.fill();
+          } else {
+            for (let i = 0; i < m; i++) {
+              if (bufMatch[i] === 1 && bufBucket[i] === bId) {
+                const r = bufRadius[i];
+                const d2 = r * 2;
+                ctx.fillRect(bufScreenX[i] - r, bufScreenY[i] - r, d2, d2);
+              }
+            }
+          }
+        }
+      }
+
+      const placedLabels = [];
+
+      // Mode-specific 3D overlays
+      if (state.mode === 'probe') {
+        const probeP = project3D(state.v, state.a, state.d, g);
+
+        // Connectors from probe to top-3 nearest words
+        const topConn = Math.min(3, lastNeighbors.length);
+        for (let i = topConn - 1; i >= 0; i--) {
+          const nb = lastNeighbors[i];
+          const np = project3D(nb.v, nb.a, nb.d, g);
+          const isFirst = i === 0;
+          ctx.save();
+          ctx.strokeStyle = isFirst ? 'rgba(126, 231, 255, 0.8)' : 'rgba(155, 214, 236, 0.28)';
+          ctx.lineWidth = isFirst ? 1.7 : 1.05;
+          ctx.setLineDash(isFirst ? [5, 4] : [3, 5]);
+          ctx.beginPath();
+          ctx.moveTo(probeP.x, probeP.y);
+          ctx.lineTo(np.x, np.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Probe orb (Dominance controls size & brightness)
+        const dNorm = (state.d + 1) * 0.5;
+        const coreR = (6 + dNorm * 10) * Math.min(1.25, Math.max(0.75, probeP.persp));
+        const haloR = coreR * 2.7;
+        const light = Math.round(48 + dNorm * 42);
+        const haloAlpha = 0.22 + dNorm * 0.42;
+
+        const haloGrad = ctx.createRadialGradient(probeP.x, probeP.y, coreR * 0.2, probeP.x, probeP.y, haloR);
+        haloGrad.addColorStop(0, 'rgba(126, 231, 255, ' + haloAlpha.toFixed(2) + ')');
+        haloGrad.addColorStop(0.55, 'rgba(69, 227, 196, ' + (haloAlpha * 0.35).toFixed(2) + ')');
+        haloGrad.addColorStop(1, 'rgba(126, 231, 255, 0)');
+        ctx.fillStyle = haloGrad;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, dotR, 0, Math.PI * 2);
-        ctx.fillStyle = isNearest
-          ? '#7EE7FF'
-          : 'rgba(182, 236, 255, ' + dotAlpha.toFixed(2) + ')';
+        ctx.arc(probeP.x, probeP.y, haloR, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.font = canvasFont(isNearest ? 600 : 400, compact ? '10px' : '11.5px');
-        const labelAlpha = isNearest ? 1 : isTop3 ? 0.88 : 0.45 + domMatch * 0.36;
-        ctx.fillStyle = isNearest
-          ? '#ECF6FF'
-          : 'rgba(184, 214, 234, ' + labelAlpha.toFixed(2) + ')';
+        ctx.strokeStyle = 'rgba(236, 246, 255, ' + (0.45 + dNorm * 0.45).toFixed(2) + ')';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(probeP.x, probeP.y, coreR + 3, 0, Math.PI * 2);
+        ctx.stroke();
 
-        let lx = pt.x + em.ox;
-        let ly = pt.y + em.oy;
-        const labelW = ctx.measureText(label).width;
-        ctx.textAlign = em.align;
+        const orbGrad = ctx.createRadialGradient(
+          probeP.x - coreR * 0.28,
+          probeP.y - coreR * 0.28,
+          1,
+          probeP.x,
+          probeP.y,
+          coreR
+        );
+        orbGrad.addColorStop(0, 'hsl(190, 100%, ' + Math.min(98, light + 14) + '%)');
+        orbGrad.addColorStop(0.65, 'hsl(192, 96%, ' + light + '%)');
+        orbGrad.addColorStop(1, 'hsl(196, 85%, ' + Math.max(30, light - 18) + '%)');
+        ctx.fillStyle = orbGrad;
+        ctx.beginPath();
+        ctx.arc(probeP.x, probeP.y, coreR, 0, Math.PI * 2);
+        ctx.fill();
 
-        if (em.align === 'center') {
-          lx = clamp(lx, bounds.left + labelW / 2 + 6, bounds.right - labelW / 2 - 6);
-        } else if (em.align === 'left') {
-          lx = Math.min(lx, bounds.right - labelW - 6);
-        } else if (em.align === 'right') {
-          lx = Math.max(lx, bounds.left + labelW + 6);
+        // Highlight top-3 neighbors on canvas
+        for (let i = 0; i < topConn; i++) {
+          const nb = lastNeighbors[i];
+          const np = project3D(nb.v, nb.a, nb.d, g);
+          clickablePoints.push({ x: np.x, y: np.y, item: nb });
+          ctx.fillStyle = i === 0 ? '#7EE7FF' : 'rgba(182, 236, 255, 0.9)';
+          ctx.beginPath();
+          ctx.arc(np.x, np.y, i === 0 ? 5.2 : 3.8, 0, Math.PI * 2);
+          ctx.fill();
+          drawLabelPill(
+            formatTermDisplay(nb.term),
+            np.x,
+            np.y,
+            i === 0 ? 'rgba(126, 231, 255, 0.72)' : 'rgba(126, 231, 255, 0.34)',
+            i === 0 ? '#FFFFFF' : '#CFE9FA',
+            placedLabels,
+            i === 0
+          );
         }
-        ly = clamp(ly, bounds.top + 14, bounds.bottom - 10);
+      } else if (state.mode === 'compare' && lastCompareResult) {
+        const r = lastCompareResult;
+        const pA = project3D(r.a.v, r.a.a, r.a.d, g);
+        const pB = project3D(r.b.v, r.b.a, r.b.d, g);
+        const pMid = project3D(r.midpoint.v, r.midpoint.a, r.midpoint.d, g);
 
-        ctx.fillText(label, lx, ly);
+        // Vector glow + arrow A -> B
+        ctx.strokeStyle = 'rgba(255, 189, 115, 0.25)';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(pA.x, pA.y);
+        ctx.lineTo(pB.x, pB.y);
+        ctx.stroke();
+        drawArrow3D(pA, pB, '#FFBD73', 2.2);
+
+        // Point A (cyan)
+        ctx.fillStyle = 'rgba(126, 231, 255, 0.24)';
+        ctx.beginPath();
+        ctx.arc(pA.x, pA.y, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#7EE7FF';
+        ctx.beginPath();
+        ctx.arc(pA.x, pA.y, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // Point B (amber)
+        ctx.fillStyle = 'rgba(255, 189, 115, 0.24)';
+        ctx.beginPath();
+        ctx.arc(pB.x, pB.y, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFBD73';
+        ctx.beginPath();
+        ctx.arc(pB.x, pB.y, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        clickablePoints.push({ x: pA.x, y: pA.y, item: r.a });
+        clickablePoints.push({ x: pB.x, y: pB.y, item: r.b });
+
+        drawLabelPill('A · ' + formatTermDisplay(r.a.term), pA.x, pA.y, 'rgba(126, 231, 255, 0.8)', '#7EE7FF', placedLabels, true);
+        drawLabelPill('B · ' + formatTermDisplay(r.b.term), pB.x, pB.y, 'rgba(255, 189, 115, 0.8)', '#FFBD73', placedLabels, true);
+        drawLabelPill('d = ' + r.dist.toFixed(3), pMid.x, pMid.y, 'rgba(236, 246, 255, 0.45)', '#ECF6FF', placedLabels, true);
+      } else if (state.mode === 'blend' && lastBlendResult) {
+        const bRes = lastBlendResult;
+        const pBlend = project3D(bRes.v, bRes.a, bRes.d, g);
+        const srcColors = ['#7EE7FF', '#FFBD73', '#FF7B93'];
+
+        // Lines from source words to blended centroid
+        for (let i = 0; i < bRes.sources.length; i++) {
+          const src = bRes.sources[i];
+          const ps = project3D(src.v, src.a, src.d, g);
+          ctx.save();
+          ctx.strokeStyle = srcColors[i % srcColors.length];
+          ctx.globalAlpha = 0.68;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(ps.x, ps.y);
+          ctx.lineTo(pBlend.x, pBlend.y);
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.fillStyle = srcColors[i % srcColors.length];
+          ctx.beginPath();
+          ctx.arc(ps.x, ps.y, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          clickablePoints.push({ x: ps.x, y: ps.y, item: src });
+          const wtPct = Math.round(bRes.normalizedWeights[i] * 100);
+          drawLabelPill(
+            formatTermDisplay(src.term) + ' ' + wtPct + '%',
+            ps.x,
+            ps.y,
+            srcColors[i % srcColors.length],
+            '#ECF6FF',
+            placedLabels,
+            true
+          );
+        }
+
+        // Dashed connectors from blended centroid to top-3 nearest words
+        const topB = Math.min(3, lastBlendNeighbors.length);
+        for (let i = 0; i < topB; i++) {
+          const nb = lastBlendNeighbors[i];
+          const np = project3D(nb.v, nb.a, nb.d, g);
+          ctx.save();
+          ctx.strokeStyle = i === 0 ? 'rgba(69, 227, 196, 0.8)' : 'rgba(69, 227, 196, 0.34)';
+          ctx.lineWidth = i === 0 ? 1.5 : 1;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(pBlend.x, pBlend.y);
+          ctx.lineTo(np.x, np.y);
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.fillStyle = '#45E3C4';
+          ctx.beginPath();
+          ctx.arc(np.x, np.y, i === 0 ? 4.8 : 3.6, 0, Math.PI * 2);
+          ctx.fill();
+          clickablePoints.push({ x: np.x, y: np.y, item: nb });
+          drawLabelPill(
+            formatTermDisplay(nb.term),
+            np.x,
+            np.y,
+            'rgba(69, 227, 196, 0.65)',
+            '#D4FFF5',
+            placedLabels,
+            i === 0
+          );
+        }
+
+        // Blended centroid diamond marker
+        ctx.fillStyle = 'rgba(69, 227, 196, 0.25)';
+        ctx.beginPath();
+        ctx.arc(pBlend.x, pBlend.y, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.save();
+        ctx.translate(pBlend.x, pBlend.y);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = '#45E3C4';
+        ctx.fillRect(-6, -6, 12, 12);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(-6, -6, 12, 12);
+        ctx.restore();
+
+        drawLabelPill(t('vad_blend_point_label'), pBlend.x, pBlend.y, '#45E3C4', '#45E3C4', placedLabels, true);
       }
 
-      const dNorm = (state.d + 1) / 2;
-      const coreRadius = 6.5 + dNorm * 13.5;
-      const haloRadius = 18 + dNorm * 38;
-      const lightness = Math.round(46 + dNorm * 44);
-      const haloAlpha = 0.2 + dNorm * 0.46;
+      // Highlighted / Pinned searched words (always drawn prominently with labels)
+      for (let i = 0; i < state.pinnedTerms.length; i++) {
+        const item = lookupTerm(lexicon, state.pinnedTerms[i]);
+        if (!item) continue;
+        const p = project3D(item.v, item.a, item.d, g);
+        clickablePoints.push({ x: p.x, y: p.y, item: item });
 
-      const haloGrad = ctx.createRadialGradient(
-        probe.x,
-        probe.y,
-        coreRadius * 0.3,
-        probe.x,
-        probe.y,
-        haloRadius
-      );
-      haloGrad.addColorStop(0, 'rgba(126, 231, 255, ' + haloAlpha.toFixed(2) + ')');
-      haloGrad.addColorStop(0.55, 'rgba(69, 227, 196, ' + (haloAlpha * 0.36).toFixed(2) + ')');
-      haloGrad.addColorStop(1, 'rgba(126, 231, 255, 0)');
-      ctx.fillStyle = haloGrad;
-      ctx.beginPath();
-      ctx.arc(probe.x, probe.y, haloRadius, 0, Math.PI * 2);
-      ctx.fill();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 10, 0, Math.PI * 2);
+        ctx.fill();
 
-      ctx.strokeStyle = 'rgba(236, 246, 255, ' + (0.38 + dNorm * 0.5).toFixed(2) + ')';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(probe.x, probe.y, coreRadius + 3.5, 0, Math.PI * 2);
-      ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#7EE7FF';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
 
-      const orbGrad = ctx.createRadialGradient(
-        probe.x - coreRadius * 0.28,
-        probe.y - coreRadius * 0.28,
-        1,
-        probe.x,
-        probe.y,
-        coreRadius
-      );
-      orbGrad.addColorStop(0, 'hsl(190, 100%, ' + Math.min(98, lightness + 14) + '%)');
-      orbGrad.addColorStop(0.65, 'hsl(192, 96%, ' + lightness + '%)');
-      orbGrad.addColorStop(1, 'hsl(196, 85%, ' + Math.max(28, lightness - 20) + '%)');
-
-      ctx.fillStyle = orbGrad;
-      ctx.beginPath();
-      ctx.arc(probe.x, probe.y, coreRadius, 0, Math.PI * 2);
-      ctx.fill();
-
-      const pillText = emotionLabel(top.emotion) + '  (' + formatSigned(state.v, 2) + ', ' + formatSigned(state.a, 2) + ')';
-      ctx.font = canvasFont(600, '11px');
-      const textW = ctx.measureText(pillText).width;
-      const pillW = textW + 18;
-      const pillH = 24;
-      let pillX = probe.x + coreRadius + 12;
-      let pillY = probe.y - pillH / 2;
-
-      if (pillX + pillW > bounds.right - 4) {
-        pillX = probe.x - coreRadius - 12 - pillW;
+        drawLabelPill(formatTermDisplay(item.term), p.x, p.y, 'rgba(255, 255, 255, 0.65)', '#FFFFFF', placedLabels, true);
       }
-      pillX = clamp(pillX, bounds.left + 4, bounds.right - pillW - 4);
-      pillY = clamp(pillY, bounds.top + 4, bounds.bottom - pillH - 4);
 
-      drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 7);
-      ctx.fillStyle = 'rgba(4, 13, 25, 0.9)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(126, 231, 255, 0.55)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      // When using the 12 built-in illustrative anchors, label all remaining anchors cleanly
+      if (smallSet) {
+        for (let i = 0; i < m; i++) {
+          const idx = indices[i];
+          const term = lexicon.terms[idx];
+          const sx = bufScreenX[i];
+          const sy = bufScreenY[i];
+          drawLabelPill(
+            formatTermDisplay(term),
+            sx,
+            sy,
+            'rgba(126, 231, 255, 0.22)',
+            'rgba(210, 234, 248, 0.85)',
+            placedLabels,
+            false
+          );
+        }
+      }
 
-      ctx.fillStyle = '#ECF6FF';
-      ctx.textAlign = 'left';
-      ctx.fillText(pillText, pillX + 9, pillY + 15.5);
+      if (origin.persp > 0) {
+        ctx.fillStyle = 'rgba(126, 231, 255, 0.35)';
+        ctx.beginPath();
+        ctx.arc(origin.x, origin.y, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Subtle localized 3-axis legend along bottom center
+      const axisItems = [
+        { color: '#7EE7FF', label: t('vad_axis_v') },
+        { color: '#45E3C4', label: t('vad_axis_a') },
+        { color: '#FFBD73', label: t('vad_axis_d') }
+      ];
+      ctx.font = canvasFont(500, width < 440 ? '8.5px' : '9.5px');
+      const gap = 14;
+      let totalLegW = 0;
+      const itemWidths = [];
+      for (let i = 0; i < axisItems.length; i++) {
+        const wItem = 10 + ctx.measureText(axisItems[i].label).width;
+        itemWidths.push(wItem);
+        totalLegW += wItem + (i > 0 ? gap : 0);
+      }
+      if (totalLegW < width - 20) {
+        let lx = (width - totalLegW) * 0.5;
+        const ly = height - 10;
+        ctx.textAlign = 'left';
+        for (let i = 0; i < axisItems.length; i++) {
+          ctx.fillStyle = axisItems[i].color;
+          ctx.beginPath();
+          ctx.arc(lx + 3, ly - 3, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(186, 214, 232, 0.72)';
+          ctx.fillText(axisItems[i].label, lx + 9, ly);
+          lx += itemWidths[i] + gap;
+        }
+      }
+    }
+
+    let pendingFull = false;
+
+    function renderAll() {
+      renderRaf = 0;
+      pendingFull = false;
+      if (state.mode === 'probe') {
+        updateProbeReadouts();
+      } else if (state.mode === 'compare') {
+        updateCompareReadouts();
+      } else if (state.mode === 'blend') {
+        updateBlendReadouts();
+      }
+      draw3DScatter();
+      renderHistograms();
+    }
+
+    function flushScheduledRender() {
+      renderRaf = 0;
+      if (pendingFull) {
+        renderAll();
+      } else {
+        draw3DScatter();
+      }
+    }
+
+    function scheduleRender() {
+      pendingFull = true;
+      if (!renderRaf) {
+        renderRaf = window.requestAnimationFrame(flushScheduledRender);
+      }
+    }
+
+    function scheduleCanvasRender() {
+      if (!renderRaf) {
+        renderRaf = window.requestAnimationFrame(flushScheduledRender);
+      }
     }
 
     function stopAnimation() {
@@ -2954,36 +4098,32 @@
       animTarget = null;
     }
 
-    function animateTo(targetV, targetA, targetD) {
+    function animateProbeTo(tv, ta, td) {
       if (reducedMotion) {
-        state.v = targetV;
-        state.a = targetA;
-        state.d = targetD;
-        render();
+        state.v = tv;
+        state.a = ta;
+        state.d = td;
+        renderAll();
         return;
       }
-      animTarget = { v: targetV, a: targetA, d: targetD };
+      renderHistograms();
+      animTarget = { v: tv, a: ta, d: td };
       if (!animRaf) {
         const step = function () {
           animRaf = 0;
           if (!animTarget) return;
-          state.v = lerp(state.v, animTarget.v, 0.22);
-          state.a = lerp(state.a, animTarget.a, 0.22);
-          state.d = lerp(state.d, animTarget.d, 0.22);
+          state.v = lerp(state.v, animTarget.v, 0.24);
+          state.a = lerp(state.a, animTarget.a, 0.24);
+          state.d = lerp(state.d, animTarget.d, 0.24);
 
-          const rem = Math.hypot(
-            animTarget.v - state.v,
-            animTarget.a - state.a,
-            animTarget.d - state.d
-          );
-          if (rem < 0.004) {
+          if (Math.hypot(animTarget.v - state.v, animTarget.a - state.a, animTarget.d - state.d) < 0.004) {
             state.v = animTarget.v;
             state.a = animTarget.a;
             state.d = animTarget.d;
             animTarget = null;
-            render();
+            renderAll();
           } else {
-            render();
+            renderAll();
             animRaf = window.requestAnimationFrame(step);
           }
         };
@@ -2991,46 +4131,649 @@
       }
     }
 
-    function getCanvasPoint(e) {
+    /* ---------------- Autocomplete Combobox Helper ---------------- */
+
+    function attachAutocomplete(inputEl, listEl, onSelect, onLiveInput) {
+      if (!inputEl || !listEl) return;
+      let results = [];
+      let activeIdx = -1;
+
+      function closeList() {
+        listEl.hidden = true;
+        inputEl.setAttribute('aria-expanded', 'false');
+        inputEl.removeAttribute('aria-activedescendant');
+        activeIdx = -1;
+      }
+
+      function renderList() {
+        const q = inputEl.value.trim();
+        if (!q) {
+          closeList();
+          return;
+        }
+        results = prefixSearch(lexicon, q, 12);
+        activeIdx = results.length ? 0 : -1;
+
+        if (!results.length) {
+          listEl.innerHTML = '<li class="vad-ac-empty">' + escapeHtml(t('vad_ac_no_match')) + '</li>';
+        } else {
+          listEl.innerHTML = results
+            .map(function (item, idx) {
+              const optId = listEl.id + '-opt-' + idx;
+              const isAct = idx === activeIdx;
+              return (
+                '<li id="' +
+                optId +
+                '" role="option" aria-selected="' +
+                (isAct ? 'true' : 'false') +
+                '" class="vad-ac-item' +
+                (isAct ? ' is-active' : '') +
+                '" data-ac-idx="' +
+                idx +
+                '">' +
+                '<span>' +
+                escapeHtml(formatTermDisplay(item.term)) +
+                '</span>' +
+                '<span class="vad-ac-coords">(' +
+                formatSigned(item.v, 2) +
+                ', ' +
+                formatSigned(item.a, 2) +
+                ', ' +
+                formatSigned(item.d, 2) +
+                ')</span>' +
+                '</li>'
+              );
+            })
+            .join('');
+        }
+
+        listEl.hidden = false;
+        inputEl.setAttribute('aria-expanded', 'true');
+        if (activeIdx >= 0) {
+          inputEl.setAttribute('aria-activedescendant', listEl.id + '-opt-' + activeIdx);
+        } else {
+          inputEl.removeAttribute('aria-activedescendant');
+        }
+      }
+
+      function highlightIndex(nextIdx) {
+        if (!results.length) return;
+        activeIdx = ((nextIdx % results.length) + results.length) % results.length;
+        const items = listEl.querySelectorAll('.vad-ac-item');
+        for (let i = 0; i < items.length; i++) {
+          const isAct = i === activeIdx;
+          items[i].classList.toggle('is-active', isAct);
+          items[i].setAttribute('aria-selected', isAct ? 'true' : 'false');
+          if (isAct) {
+            inputEl.setAttribute('aria-activedescendant', items[i].id);
+            if (typeof items[i].scrollIntoView === 'function') {
+              items[i].scrollIntoView({ block: 'nearest' });
+            }
+          }
+        }
+      }
+
+      function commitIndex(idx) {
+        const chosen = results[idx];
+        if (!chosen) return;
+        inputEl.value = chosen.term;
+        closeList();
+        onSelect(chosen);
+      }
+
+      inputEl.addEventListener('input', function () {
+        renderList();
+        if (typeof onLiveInput === 'function') {
+          onLiveInput(inputEl.value);
+        }
+      });
+
+      inputEl.addEventListener('focus', function () {
+        if (inputEl.value.trim()) renderList();
+      });
+
+      inputEl.addEventListener('blur', function () {
+        window.setTimeout(closeList, 130);
+      });
+
+      inputEl.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (listEl.hidden) renderList();
+          else highlightIndex(activeIdx + 1);
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (!listEl.hidden) highlightIndex(activeIdx - 1);
+        } else if (e.key === 'Enter') {
+          if (!listEl.hidden && activeIdx >= 0 && results[activeIdx]) {
+            e.preventDefault();
+            commitIndex(activeIdx);
+          } else {
+            const exact = lookupTerm(lexicon, inputEl.value);
+            if (exact) {
+              e.preventDefault();
+              closeList();
+              onSelect(exact);
+            }
+          }
+        } else if (e.key === 'Escape') {
+          closeList();
+        }
+      });
+
+      listEl.addEventListener('mousedown', function (e) {
+        const li = e.target.closest('.vad-ac-item[data-ac-idx]');
+        if (!li) return;
+        e.preventDefault();
+        const idx = parseInt(li.getAttribute('data-ac-idx'), 10);
+        if (Number.isFinite(idx)) commitIndex(idx);
+      });
+    }
+
+    /* ---------------- Local File Loading (FileReader) ---------------- */
+
+    function loadLexiconFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function () {
+        const text = typeof reader.result === 'string' ? reader.result : '';
+        const parsed = parseNRCVAD(text, { fileName: file.name });
+
+        if (!parsed || !parsed.meta.valid || !parsed.size) {
+          state.lastErrorFile = file.name;
+          updateLexiconBadges();
+          announce(t('vad_status_error').replace('{name}', file.name));
+          return;
+        }
+
+        state.lastErrorFile = '';
+        lexicon = parsed;
+
+        // Retain only pinned terms that exist in the loaded lexicon
+        state.pinnedTerms = state.pinnedTerms.filter(function (lower) {
+          return lexicon.termIndex.has(lower);
+        });
+        renderPinnedBar();
+
+        // Pick sensible defaults if current compare/blend words aren't present
+        function pickFallbackTerm(preferred, fallbackIdx) {
+          const hit = lookupTerm(lexicon, preferred);
+          if (hit) return hit.term;
+          const idx = clamp(fallbackIdx, 0, Math.max(0, lexicon.size - 1));
+          return lexicon.terms[idx] || '';
+        }
+
+        state.compareA = pickFallbackTerm(state.compareA || 'joy', 0);
+        state.compareB = pickFallbackTerm(state.compareB || 'sadness', Math.max(0, lexicon.size - 1));
+        if (cmpAInput) cmpAInput.value = state.compareA;
+        if (cmpBInput) cmpBInput.value = state.compareB;
+
+        state.blendTerms[0] = pickFallbackTerm(state.blendTerms[0] || 'joy', 0);
+        state.blendTerms[1] = pickFallbackTerm(state.blendTerms[1] || 'sadness', Math.max(0, lexicon.size - 1));
+        if (state.blendTerms[2] && !lexicon.termIndex.has(state.blendTerms[2].toLowerCase())) {
+          state.blendTerms[2] = '';
+          state.blendWeights[2] = 0;
+        }
+        for (let i = 0; i < 3; i++) {
+          if (blendInputs[i]) blendInputs[i].value = state.blendTerms[i];
+        }
+
+        const joyOrFirst = lookupTerm(lexicon, 'joy') || lookupTerm(lexicon, lexicon.terms[0]);
+        if (joyOrFirst) {
+          state.selectedWord = joyOrFirst;
+          state.v = joyOrFirst.v;
+          state.a = joyOrFirst.a;
+          state.d = joyOrFirst.d;
+          if (searchInput) searchInput.value = joyOrFirst.term;
+        }
+
+        updateLexiconBadges();
+        renderAll();
+        announce(
+          t('vad_live_loaded')
+            .replace('{n}', formatInt(lexicon.size))
+            .replace('{name}', file.name)
+        );
+      };
+      reader.readAsText(file, 'utf-8');
+    }
+
+    if (loadBtn && fileInput) {
+      loadBtn.addEventListener('click', function () {
+        fileInput.click();
+      });
+
+      fileInput.addEventListener('change', function () {
+        if (fileInput.files && fileInput.files[0]) {
+          loadLexiconFile(fileInput.files[0]);
+        }
+      });
+    }
+
+    if (dropzone) {
+      let dragDepth = 0;
+      dropzone.addEventListener('dragenter', function (e) {
+        e.preventDefault();
+        dragDepth += 1;
+        dropzone.classList.add('is-dragover');
+      });
+      dropzone.addEventListener('dragover', function (e) {
+        e.preventDefault();
+      });
+      dropzone.addEventListener('dragleave', function () {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) dropzone.classList.remove('is-dragover');
+      });
+      dropzone.addEventListener('drop', function (e) {
+        e.preventDefault();
+        dragDepth = 0;
+        dropzone.classList.remove('is-dragover');
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files[0]) {
+          loadLexiconFile(files[0]);
+        }
+      });
+    }
+
+    if (resetLexBtn) {
+      resetLexBtn.addEventListener('click', function () {
+        state.lastErrorFile = '';
+        lexicon = createBuiltInLexicon();
+        if (fileInput) fileInput.value = '';
+        state.pinnedTerms = [];
+        renderPinnedBar();
+        state.compareA = 'joy';
+        state.compareB = 'sadness';
+        if (cmpAInput) cmpAInput.value = 'joy';
+        if (cmpBInput) cmpBInput.value = 'sadness';
+        state.blendTerms = ['joy', 'sadness', ''];
+        state.blendWeights = [50, 50, 0];
+        for (let i = 0; i < 3; i++) {
+          if (blendInputs[i]) blendInputs[i].value = state.blendTerms[i];
+        }
+        const joy = lookupTerm(lexicon, 'joy');
+        if (joy) {
+          state.selectedWord = joy;
+          state.v = joy.v;
+          state.a = joy.a;
+          state.d = joy.d;
+          if (searchInput) searchInput.value = '';
+        }
+        updateLexiconBadges();
+        renderAll();
+        announce(t('vad_live_reset').replace('{n}', String(lexicon.size)));
+      });
+    }
+
+    /* ---------------- Wire Search, Chips, Filters, View Controls ---------------- */
+
+    attachAutocomplete(
+      searchInput,
+      searchListbox,
+      function (chosen) {
+        focusWord(chosen, true);
+      },
+      null
+    );
+
+    if (pinBtn) {
+      pinBtn.addEventListener('click', function () {
+        const candidate =
+          (searchInput && lookupTerm(lexicon, searchInput.value)) ||
+          state.selectedWord ||
+          lastNeighbors[0];
+        if (candidate) togglePinTerm(candidate.term);
+      });
+    }
+
+    if (pinnedListEl) {
+      pinnedListEl.addEventListener('click', function (e) {
+        const btn = e.target.closest('button[data-unpin]');
+        if (!btn) return;
+        const lower = btn.getAttribute('data-unpin');
+        const idx = state.pinnedTerms.indexOf(lower);
+        if (idx !== -1) {
+          state.pinnedTerms.splice(idx, 1);
+          renderPinnedBar();
+          scheduleRender();
+        }
+      });
+    }
+
+    if (clearPinsBtn) {
+      clearPinsBtn.addEventListener('click', function () {
+        state.pinnedTerms = [];
+        renderPinnedBar();
+        scheduleRender();
+      });
+    }
+
+    quickChipBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (btn.disabled) return;
+        const term = btn.getAttribute('data-term');
+        const item = lookupTerm(lexicon, term);
+        if (item) focusWord(item, true);
+      });
+    });
+
+    quadFilterBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const q = btn.getAttribute('data-quad') || 'all';
+        state.quadrant = q;
+        quadFilterBtns.forEach(function (b) {
+          const active = b.getAttribute('data-quad') === q;
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        updateFilterCount();
+        renderAll();
+      });
+    });
+
+    domFilterBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const dr = btn.getAttribute('data-dom-range') || 'all';
+        state.domRange = dr;
+        domFilterBtns.forEach(function (b) {
+          const active = b.getAttribute('data-dom-range') === dr;
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        updateFilterCount();
+        renderAll();
+      });
+    });
+
+    function setDragMode(mode) {
+      state.dragMode = mode === 'probe' ? 'probe' : 'orbit';
+      dragModeBtns.forEach(function (btn) {
+        const active = btn.getAttribute('data-drag-mode') === state.dragMode;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+    }
+
+    dragModeBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        setDragMode(btn.getAttribute('data-drag-mode'));
+      });
+    });
+
+    function setCameraView(preset) {
+      state.activeViewPreset = preset;
+      if (preset === 'front') {
+        state.yaw = 0;
+        state.pitch = 0;
+      } else if (preset === 'top') {
+        state.yaw = 0;
+        state.pitch = 1.42;
+      } else {
+        state.yaw = 0.34;
+        state.pitch = 0.22;
+      }
+      viewPresetBtns.forEach(function (btn) {
+        btn.classList.toggle('is-active', btn.getAttribute('data-view') === preset);
+      });
+      scheduleCanvasRender();
+    }
+
+    viewPresetBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        setCameraView(btn.getAttribute('data-view') || 'iso');
+      });
+    });
+
+    if (zoomInBtn) {
+      zoomInBtn.addEventListener('click', function () {
+        state.zoom = clamp(state.zoom * 1.18, 0.55, 3.2);
+        scheduleCanvasRender();
+      });
+    }
+    if (zoomOutBtn) {
+      zoomOutBtn.addEventListener('click', function () {
+        state.zoom = clamp(state.zoom / 1.18, 0.55, 3.2);
+        scheduleCanvasRender();
+      });
+    }
+    if (viewResetBtn) {
+      viewResetBtn.addEventListener('click', function () {
+        state.zoom = 1.0;
+        setCameraView('iso');
+      });
+    }
+
+    /* ---------------- Mode Tabs (Probe / Compare / Blend) ---------------- */
+
+    function selectExplorerMode(modeName, shouldFocus) {
+      state.mode = modeName;
+      modeTabs.forEach(function (btn) {
+        const active = btn.getAttribute('data-vad-mode') === modeName;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        btn.setAttribute('tabindex', active ? '0' : '-1');
+        const panelId = btn.getAttribute('aria-controls');
+        const panel = panelId ? document.getElementById(panelId) : null;
+        if (panel) panel.hidden = !active;
+        if (active && shouldFocus) btn.focus();
+      });
+      renderAll();
+    }
+
+    modeTabs.forEach(function (btn, idx) {
+      btn.addEventListener('click', function () {
+        const m = btn.getAttribute('data-vad-mode');
+        if (m) selectExplorerMode(m, false);
+      });
+      btn.addEventListener('keydown', function (e) {
+        let nextIdx = -1;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % modeTabs.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + modeTabs.length) % modeTabs.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = modeTabs.length - 1;
+        if (nextIdx !== -1) {
+          e.preventDefault();
+          const nextM = modeTabs[nextIdx].getAttribute('data-vad-mode');
+          if (nextM) selectExplorerMode(nextM, true);
+        }
+      });
+    });
+
+    /* ---------------- Probe, Compare & Blend Controls ---------------- */
+
+    if (domSlider) {
+      domSlider.addEventListener('input', function () {
+        stopAnimation();
+        state.d = parseFloat(domSlider.value);
+        state.selectedWord = null;
+        updateQuickChips();
+        scheduleRender();
+      });
+    }
+
+    if (kSlider) {
+      kSlider.addEventListener('input', function () {
+        state.k = parseInt(kSlider.value, 10) || 8;
+        scheduleRender();
+      });
+    }
+
+    function bindNeighborPick(ulEl) {
+      if (!ulEl) return;
+      ulEl.addEventListener('click', function (e) {
+        const li = e.target.closest('.neighbor-item[data-pick-term]');
+        if (!li) return;
+        const item = lookupTerm(lexicon, li.getAttribute('data-pick-term'));
+        if (item) focusWord(item, false);
+      });
+    }
+    bindNeighborPick(neighborsListEl);
+    bindNeighborPick(blendNeighborsListEl);
+
+    // Compare controls
+    attachAutocomplete(
+      cmpAInput,
+      cmpAList,
+      function (chosen) {
+        state.compareA = chosen.term;
+        renderAll();
+      },
+      function (val) {
+        state.compareA = val;
+        if (lookupTerm(lexicon, val)) renderAll();
+      }
+    );
+
+    attachAutocomplete(
+      cmpBInput,
+      cmpBList,
+      function (chosen) {
+        state.compareB = chosen.term;
+        renderAll();
+      },
+      function (val) {
+        state.compareB = val;
+        if (lookupTerm(lexicon, val)) renderAll();
+      }
+    );
+
+    if (cmpSwapBtn) {
+      cmpSwapBtn.addEventListener('click', function () {
+        const tmp = state.compareA;
+        state.compareA = state.compareB;
+        state.compareB = tmp;
+        if (cmpAInput) cmpAInput.value = state.compareA;
+        if (cmpBInput) cmpBInput.value = state.compareB;
+        renderAll();
+      });
+    }
+
+    cmpPresetBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const pair = (btn.getAttribute('data-pair') || '').split('|');
+        if (pair.length === 2) {
+          state.compareA = pair[0];
+          state.compareB = pair[1];
+          if (cmpAInput) cmpAInput.value = pair[0];
+          if (cmpBInput) cmpBInput.value = pair[1];
+          renderAll();
+        }
+      });
+    });
+
+    // Blend controls
+    for (let i = 0; i < 3; i++) {
+      (function (slotIdx) {
+        attachAutocomplete(
+          blendInputs[slotIdx],
+          blendLists[slotIdx],
+          function (chosen) {
+            state.blendTerms[slotIdx] = chosen.term;
+            if (slotIdx === 2 && state.blendWeights[2] === 0) {
+              state.blendWeights[2] = 35;
+            }
+            renderAll();
+          },
+          function (val) {
+            state.blendTerms[slotIdx] = val;
+            if (slotIdx === 2 && val.trim() && state.blendWeights[2] === 0 && lookupTerm(lexicon, val)) {
+              state.blendWeights[2] = 35;
+            }
+            renderAll();
+          }
+        );
+
+        if (blendSliders[slotIdx]) {
+          blendSliders[slotIdx].addEventListener('input', function () {
+            state.blendWeights[slotIdx] = parseInt(blendSliders[slotIdx].value, 10) || 0;
+            scheduleRender();
+          });
+        }
+      })(i);
+    }
+
+    if (blendClear3Btn) {
+      blendClear3Btn.addEventListener('click', function () {
+        state.blendTerms[2] = '';
+        state.blendWeights[2] = 0;
+        if (blendInputs[2]) blendInputs[2].value = '';
+        renderAll();
+      });
+    }
+
+    blendPresetBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const spec = (btn.getAttribute('data-blend') || '').split('|');
+        state.blendTerms = ['', '', ''];
+        state.blendWeights = [0, 0, 0];
+        for (let i = 0; i < Math.min(3, spec.length); i++) {
+          const parts = spec[i].split(':');
+          state.blendTerms[i] = parts[0] || '';
+          state.blendWeights[i] = parseInt(parts[1], 10) || 50;
+        }
+        for (let i = 0; i < 3; i++) {
+          if (blendInputs[i]) blendInputs[i].value = state.blendTerms[i];
+        }
+        renderAll();
+      });
+    });
+
+    /* ---------------- 3D Canvas Pointer, Wheel & Keyboard ---------------- */
+
+    const pointerState = {
+      active: false,
+      pointerId: null,
+      kind: 'orbit', // 'orbit' | 'probe'
+      startX: 0,
+      startY: 0,
+      lastX: 0,
+      lastY: 0,
+      moved: false
+    };
+
+    function getCanvasPt(e) {
       const rect = canvas.getBoundingClientRect();
       return { x: e.clientX - rect.left, y: e.clientY - rect.top };
     }
 
-    function updateFromPointer(e) {
-      const pt = getCanvasPoint(e);
-      const bounds = getPlotBounds();
-      const va = canvasToVA(pt.x, pt.y, bounds);
+    function moveProbeToScreen(pt) {
+      const g = getSceneGeom();
+      const va = unprojectToVAPlane(pt.x, pt.y, state.d, g);
+      if (!va) return;
       state.v = va.v;
       state.a = va.a;
-      render();
+      state.selectedWord = null;
+      updateQuickChips();
+      scheduleRender();
     }
 
     canvas.addEventListener('pointerdown', function (e) {
       stopAnimation();
-      const pt = getCanvasPoint(e);
-      const bounds = getPlotBounds();
-      const probe = vaToCanvas(state.v, state.a, bounds);
-      const probeDist = Math.hypot(pt.x - probe.x, pt.y - probe.y);
+      const pt = getCanvasPt(e);
+      const g = getSceneGeom();
 
-      if (probeDist > 26) {
-        let clickedEmotion = null;
-        let minD = 18;
-        for (let i = 0; i < emotions.length; i++) {
-          const ep = vaToCanvas(emotions[i].v, emotions[i].a, bounds);
-          const dist = Math.hypot(pt.x - ep.x, pt.y - ep.y);
-          if (dist < minD) {
-            minD = dist;
-            clickedEmotion = emotions[i];
-          }
-        }
-        if (clickedEmotion) {
-          animateTo(clickedEmotion.v, clickedEmotion.a, clickedEmotion.d);
-          return;
+      let kind = state.dragMode;
+      if (e.shiftKey) {
+        kind = kind === 'orbit' ? 'probe' : 'orbit';
+      }
+
+      // Grabbing directly on the probe orb always drags the probe
+      if (state.mode === 'probe') {
+        const probeP = project3D(state.v, state.a, state.d, g);
+        if (Math.hypot(pt.x - probeP.x, pt.y - probeP.y) <= 24) {
+          kind = 'probe';
         }
       }
 
-      state.dragging = true;
-      state.pointerId = e.pointerId;
+      pointerState.active = true;
+      pointerState.pointerId = e.pointerId;
+      pointerState.kind = kind;
+      pointerState.startX = pt.x;
+      pointerState.startY = pt.y;
+      pointerState.lastX = pt.x;
+      pointerState.lastY = pt.y;
+      pointerState.moved = false;
+
       canvas.classList.add('is-dragging');
       if (typeof canvas.setPointerCapture === 'function') {
         try {
@@ -3039,75 +4782,138 @@
           // Ignore if unsupported
         }
       }
-      updateFromPointer(e);
+
+      if (kind === 'probe' && state.mode === 'probe') {
+        moveProbeToScreen(pt);
+      }
     });
 
     canvas.addEventListener('pointermove', function (e) {
-      if (!state.dragging) return;
-      updateFromPointer(e);
+      if (!pointerState.active) return;
+      const pt = getCanvasPt(e);
+      const dx = pt.x - pointerState.lastX;
+      const dy = pt.y - pointerState.lastY;
+      if (Math.hypot(pt.x - pointerState.startX, pt.y - pointerState.startY) > 4) {
+        pointerState.moved = true;
+      }
+      pointerState.lastX = pt.x;
+      pointerState.lastY = pt.y;
+
+      if (pointerState.kind === 'probe' && state.mode === 'probe') {
+        moveProbeToScreen(pt);
+      } else {
+        state.yaw += dx * 0.0085;
+        state.pitch = clamp(state.pitch + dy * 0.0085, -1.45, 1.45);
+        viewPresetBtns.forEach(function (btn) {
+          btn.classList.remove('is-active');
+        });
+        scheduleCanvasRender();
+      }
     });
 
-    function endDrag(e) {
-      if (!state.dragging) return;
-      state.dragging = false;
+    function endCanvasDrag(e) {
+      if (!pointerState.active) return;
+      const wasMoved = pointerState.moved;
+      const pid = pointerState.pointerId;
+      pointerState.active = false;
+      pointerState.pointerId = null;
       canvas.classList.remove('is-dragging');
-      if (state.pointerId !== null && typeof canvas.releasePointerCapture === 'function') {
+
+      if (pid !== null && typeof canvas.releasePointerCapture === 'function') {
         try {
-          canvas.releasePointerCapture(state.pointerId);
+          canvas.releasePointerCapture(pid);
         } catch (_) {
           // Ignore
         }
       }
-      state.pointerId = null;
-      if (e && e.type === 'pointerup') {
-        updateFromPointer(e);
+
+      // Click (minimal drag): pick a highlighted point or move probe in V-A plane
+      if (!wasMoved && e && e.type === 'pointerup') {
+        const pt = getCanvasPt(e);
+        let picked = null;
+        let bestD = 18;
+        for (let i = 0; i < clickablePoints.length; i++) {
+          const cp = clickablePoints[i];
+          const dist = Math.hypot(pt.x - cp.x, pt.y - cp.y);
+          if (dist < bestD) {
+            bestD = dist;
+            picked = cp.item;
+          }
+        }
+        if (picked) {
+          focusWord(picked, false);
+        } else if (state.mode === 'probe') {
+          moveProbeToScreen(pt);
+        }
       }
     }
 
-    canvas.addEventListener('pointerup', endDrag);
-    canvas.addEventListener('pointercancel', endDrag);
+    canvas.addEventListener('pointerup', endCanvasDrag);
+    canvas.addEventListener('pointercancel', endCanvasDrag);
+
+    canvas.addEventListener(
+      'wheel',
+      function (e) {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.09 : 0.92;
+        state.zoom = clamp(state.zoom * factor, 0.55, 3.2);
+        scheduleCanvasRender();
+      },
+      { passive: false }
+    );
 
     canvas.addEventListener('keydown', function (e) {
       const step = e.shiftKey ? 0.02 : 0.06;
       let handled = true;
-      if (e.key === 'ArrowRight') state.v = clamp(state.v + step, -1, 1);
-      else if (e.key === 'ArrowLeft') state.v = clamp(state.v - step, -1, 1);
-      else if (e.key === 'ArrowUp') state.a = clamp(state.a + step, -1, 1);
-      else if (e.key === 'ArrowDown') state.a = clamp(state.a - step, -1, 1);
-      else if (e.key === '+' || e.key === '=' || e.key === ']') state.d = clamp(state.d + step, -1, 1);
-      else if (e.key === '-' || e.key === '_' || e.key === '[') state.d = clamp(state.d - step, -1, 1);
-      else handled = false;
+      if (e.key === 'ArrowRight') {
+        state.v = clamp(state.v + step, -1, 1);
+        state.selectedWord = null;
+      } else if (e.key === 'ArrowLeft') {
+        state.v = clamp(state.v - step, -1, 1);
+        state.selectedWord = null;
+      } else if (e.key === 'ArrowUp') {
+        state.a = clamp(state.a + step, -1, 1);
+        state.selectedWord = null;
+      } else if (e.key === 'ArrowDown') {
+        state.a = clamp(state.a - step, -1, 1);
+        state.selectedWord = null;
+      } else if (e.key === ']') {
+        state.d = clamp(state.d + step, -1, 1);
+        state.selectedWord = null;
+      } else if (e.key === '[') {
+        state.d = clamp(state.d - step, -1, 1);
+        state.selectedWord = null;
+      } else if (e.key === 'q' || e.key === 'Q') {
+        state.yaw -= 0.14;
+      } else if (e.key === 'e' || e.key === 'E') {
+        state.yaw += 0.14;
+      } else if (e.key === '+' || e.key === '=') {
+        state.zoom = clamp(state.zoom * 1.14, 0.55, 3.2);
+      } else if (e.key === '-' || e.key === '_') {
+        state.zoom = clamp(state.zoom / 1.14, 0.55, 3.2);
+      } else if (e.key === '0' || e.key === 'r' || e.key === 'R') {
+        state.zoom = 1.0;
+        setCameraView('iso');
+        e.preventDefault();
+        return;
+      } else {
+        handled = false;
+      }
 
       if (handled) {
         stopAnimation();
         e.preventDefault();
-        render();
+        updateQuickChips();
+        renderAll();
       }
-    });
-
-    domSlider.addEventListener('input', function () {
-      stopAnimation();
-      state.d = parseFloat(domSlider.value);
-      render();
-    });
-
-    presetButtons.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        const name = btn.getAttribute('data-emotion');
-        const found = emotions.find(function (item) {
-          return item.id === name;
-        });
-        if (found) {
-          animateTo(found.v, found.a, found.d);
-        }
-      });
     });
 
     function resize() {
       const dims = setupCanvas(canvas);
       width = dims.width;
       height = dims.height;
-      render();
+      resizeHistograms();
+      renderAll();
     }
 
     if (typeof ResizeObserver === 'function') {
@@ -3117,15 +4923,19 @@
     }
 
     onLangChange(function () {
-      render();
+      updateLexiconBadges();
+      renderPinnedBar();
+      renderAll();
     });
 
+    updateLexiconBadges();
+    renderPinnedBar();
     resize();
-    return { resize: resize, render: render };
+    return { resize: resize, render: renderAll };
   }
 
   /* ========================================================================
-     11. Interactive Demo B — Tab 2: Simulated HR / SCL Recovery Curve
+     10. Lab 02: Simulated HR / SCL Recovery Curve
      ======================================================================== */
 
   function initRecoveryDemo() {
@@ -3586,75 +5396,6 @@
   }
 
   /* ========================================================================
-     12. Demo B Tab Switcher ("More toys")
-     ======================================================================== */
-
-  function initToyTabs(controllers) {
-    const tabs = Array.from(document.querySelectorAll('.toy-tab[data-toy-tab]'));
-    if (!tabs.length) return;
-
-    function selectTab(tabName, shouldFocus) {
-      tabs.forEach(function (btn) {
-        const active = btn.getAttribute('data-toy-tab') === tabName;
-        btn.classList.toggle('is-active', active);
-        btn.setAttribute('aria-selected', active ? 'true' : 'false');
-        btn.setAttribute('tabindex', active ? '0' : '-1');
-        const panelId = btn.getAttribute('aria-controls');
-        const panel = panelId ? document.getElementById(panelId) : null;
-        if (panel) {
-          panel.hidden = !active;
-        }
-        if (active && shouldFocus) {
-          btn.focus();
-        }
-      });
-
-      // Re-measure & redraw the newly visible canvas on next frame
-      const ctrl = controllers[tabName];
-      if (ctrl && typeof ctrl.resize === 'function') {
-        window.requestAnimationFrame(function () {
-          ctrl.resize();
-        });
-      }
-    }
-
-    tabs.forEach(function (btn, idx) {
-      btn.addEventListener('click', function () {
-        const name = btn.getAttribute('data-toy-tab');
-        if (name) selectTab(name, false);
-      });
-
-      btn.addEventListener('keydown', function (e) {
-        let nextIdx = -1;
-        if (e.key === 'ArrowRight') {
-          nextIdx = (idx + 1) % tabs.length;
-        } else if (e.key === 'ArrowLeft') {
-          nextIdx = (idx - 1 + tabs.length) % tabs.length;
-        } else if (e.key === 'Home') {
-          nextIdx = 0;
-        } else if (e.key === 'End') {
-          nextIdx = tabs.length - 1;
-        }
-
-        if (nextIdx !== -1) {
-          e.preventDefault();
-          const nextName = tabs[nextIdx].getAttribute('data-toy-tab');
-          if (nextName) selectTab(nextName, true);
-        }
-      });
-    });
-
-    // Ensure initial roving tabindex matches initial active tab
-    const initialActive = tabs.find(function (btn) {
-      return btn.getAttribute('aria-selected') === 'true';
-    }) || tabs[0];
-    if (initialActive) {
-      const initialName = initialActive.getAttribute('data-toy-tab');
-      if (initialName) selectTab(initialName, false);
-    }
-  }
-
-  /* ========================================================================
      Bootstrap
      ======================================================================== */
 
@@ -3667,20 +5408,14 @@
     initParticleBackground();
     initHeroScope();
     initTiltCards();
-    const leakCtrl = initLeakageDemo();
 
-    const vadCtrl = initVADDemo();
+    const vadCtrl = initVADExplorer();
     const recCtrl = initRecoveryDemo();
-    initToyTabs({
-      vad: vadCtrl,
-      recovery: recCtrl
-    });
 
     applyLanguage(getStoredLang(), false);
 
     if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
       document.fonts.ready.then(function () {
-        if (leakCtrl && typeof leakCtrl.render === 'function') leakCtrl.render();
         if (vadCtrl && typeof vadCtrl.render === 'function') vadCtrl.render();
         if (recCtrl && typeof recCtrl.render === 'function') recCtrl.render();
       });

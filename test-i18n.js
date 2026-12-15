@@ -90,7 +90,7 @@ for (const key of baseKeys) {
   }
 }
 
-// 4. Verify all 12 VAD emotion words exist in all locales
+// 4. Verify all 12 built-in illustrative VAD emotion glosses exist in all locales
 const requiredEmotions = [
   'joy',
   'excitement',
@@ -114,7 +114,15 @@ for (const em of requiredEmotions) {
   }
 }
 
-// 5. Verify every data-i18n, data-i18n-html, and data-i18n-aria key in index.html exists in all three
+// 5. Verify no leftover Demo A / leakage keys
+const forbiddenDemoAKeys = baseKeys.filter(
+  (k) => /^demoA_/i.test(k) || /^demoB_/i.test(k) || /^toy_tab_/i.test(k) || k === 'hero_cta_lab' || /leakage/i.test(k)
+);
+if (forbiddenDemoAKeys.length > 0) {
+  fail(`Found leftover Demo A / legacy tab i18n key(s): ${forbiddenDemoAKeys.join(', ')}`);
+}
+
+// 6. Verify every data-i18n* attribute in index.html exists in all three locales
 const htmlPath = path.join(__dirname, 'index.html');
 const html = fs.readFileSync(htmlPath, 'utf8');
 
@@ -125,18 +133,21 @@ if (!/Noto\+Sans\+JP/.test(html)) {
   fail('index.html must load Noto Sans JP from Google Fonts');
 }
 
-const attrRegex = /\b(data-i18n|data-i18n-html|data-i18n-aria)="([^"]+)"/g;
+const attrRegex = /\b(data-i18n|data-i18n-html|data-i18n-aria|data-i18n-placeholder)="([^"]+)"/g;
 const htmlKeys = {
   'data-i18n': new Set(),
   'data-i18n-html': new Set(),
-  'data-i18n-aria': new Set()
+  'data-i18n-aria': new Set(),
+  'data-i18n-placeholder': new Set()
 };
+const referencedKeys = new Set();
 
 let match;
 while ((match = attrRegex.exec(html)) !== null) {
   const attr = match[1];
   const key = match[2];
   htmlKeys[attr].add(key);
+  referencedKeys.add(key);
 
   for (const loc of LOCALES) {
     if (!Object.prototype.hasOwnProperty.call(I18N[loc], key)) {
@@ -145,7 +156,51 @@ while ((match = attrRegex.exec(html)) !== null) {
   }
 }
 
-// Verify 3-way language switcher exists in both header and mobile menu
+// 7. Verify zero orphan i18n keys (every key in I18N.en is used in index.html or main.js code)
+const mainJsSrc = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+const exportMarker = mainJsSrc.indexOf('if (typeof module !== \'undefined\' && module.exports)');
+const mainCodeAfterDict = exportMarker !== -1 ? mainJsSrc.slice(exportMarker) : mainJsSrc;
+
+// Direct string references in runtime JS (t('key'), dict.page_title, yAxisKey: 'rec_y_hr', etc.)
+for (const key of baseKeys) {
+  if (referencedKeys.has(key)) continue;
+  if (/^vad_em_/.test(key)) {
+    // Dynamically referenced via 'vad_em_' + term.toLowerCase()
+    if (mainCodeAfterDict.includes("'vad_em_'")) {
+      referencedKeys.add(key);
+      continue;
+    }
+  }
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const jsUseRe = new RegExp(`(['"\`]${escaped}['"\`]|\\.${escaped}\\b)`);
+  if (jsUseRe.test(mainCodeAfterDict)) {
+    referencedKeys.add(key);
+  }
+}
+
+const orphanKeys = baseKeys.filter((k) => !referencedKeys.has(k));
+if (orphanKeys.length > 0) {
+  fail(`Found ${orphanKeys.length} orphan i18n key(s) not referenced by index.html or main.js: ${orphanKeys.join(', ')}`);
+}
+
+// 8. Verify no dead internal #anchor links in index.html
+const idSet = new Set();
+const idRe = /\bid="([^"]+)"/g;
+while ((match = idRe.exec(html)) !== null) {
+  idSet.add(match[1]);
+}
+const hrefRe = /\bhref="#([^"]+)"/g;
+const deadLinks = [];
+while ((match = hrefRe.exec(html)) !== null) {
+  if (!idSet.has(match[1])) {
+    deadLinks.push('#' + match[1]);
+  }
+}
+if (deadLinks.length > 0) {
+  fail(`Found dead internal anchor link(s) in index.html: ${deadLinks.join(', ')}`);
+}
+
+// 9. Verify 3-way language switcher exists in both header and mobile menu
 const langToggleMatches = html.match(/class="lang-toggle\b[^"]*"/g) || [];
 if (langToggleMatches.length < 2) {
   fail(`Expected at least 2 .lang-toggle controls (header + mobile menu), found ${langToggleMatches.length}`);
@@ -157,7 +212,7 @@ for (const loc of LOCALES) {
   }
 }
 
-// Verify index.html fallback copy contains no leftover CJK text outside the switcher labels (日本語 / 中文)
+// 10. Verify index.html fallback copy contains no leftover CJK text outside the switcher labels (日本語 / 中文)
 const htmlWithoutLangButtons = html
   .replace(/data-lang="ja"[^>]*>日本語<\/button>/g, '')
   .replace(/data-lang="zh"[^>]*>中文<\/button>/g, '');
@@ -166,15 +221,14 @@ if (leftoverCjk) {
   fail(`index.html contains non-English fallback CJK text: ${leftoverCjk.slice(0, 5).join(', ')}`);
 }
 
-// Verify no navigator.language detection in main.js
-const mainJsSrc = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+// 11. Verify no navigator.language detection in main.js
 if (/navigator\.language/.test(mainJsSrc)) {
   fail('main.js must not detect navigator.language (default must be EN on first load)');
 }
 
-console.log(`Checked locales: ${LOCALES.join(', ')} (${baseKeys.length} keys each, identical sets, no empty values).`);
+console.log(`Checked locales: ${LOCALES.join(', ')} (${baseKeys.length} keys each, identical sets, no empty values, zero orphan keys).`);
 console.log(
-  `Verified index.html attributes: data-i18n=${htmlKeys['data-i18n'].size}, data-i18n-html=${htmlKeys['data-i18n-html'].size}, data-i18n-aria=${htmlKeys['data-i18n-aria'].size}.`
+  `Verified index.html attributes: data-i18n=${htmlKeys['data-i18n'].size}, data-i18n-html=${htmlKeys['data-i18n-html'].size}, data-i18n-aria=${htmlKeys['data-i18n-aria'].size}, data-i18n-placeholder=${htmlKeys['data-i18n-placeholder'].size}.`
 );
-console.log(`Verified ${requiredEmotions.length} VAD emotion translations, English HTML fallback, Noto Sans JP font link, and 3-way switchers.`);
+console.log(`Verified ${requiredEmotions.length} VAD illustrative emotion glosses, zero Demo A leftovers, zero dead anchor links, and 3-way switchers.`);
 console.log('PASS: i18n self-test succeeded.');
