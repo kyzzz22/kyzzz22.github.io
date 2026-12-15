@@ -369,7 +369,7 @@
       aria_recovery_canvas: '刺激后生理信号指数恢复模拟曲线图',
       aria_signal_type: '生理信号类型',
 
-      hero_eyebrow: '芝浦工业大学 · 硕士一年级 · 日本',
+      hero_eyebrow: '研究者 · 情绪与生理信号',
       hero_tagline: '身体信号读到的是情绪，还是正在看的电影？',
       hero_summary:
         '在公开的情绪影片数据集里，看似能从<strong>心率</strong>、<strong>皮肤电导</strong>和<strong>脑电</strong>“读出情绪”的分类器（根据信号自动分类的算法），往往只是认出了正在播放的是哪段影片。我的研究聚焦于建立把“刺激信息”与“情绪信息”拆分开的检验流程，并开发支撑实验全流程的开源数据工具。',
@@ -388,9 +388,9 @@
       about_index: '01 // 关于',
       about_title: '研究与工程方向',
       about_lead: '连接情感心理学、生理信号测量与可复现的科研软件工具。',
-      about_c1_badge: '硕士 · 一年级',
-      about_c1_title: '芝浦工业大学',
-      about_c1_desc: '日本芝浦工业大学硕士一年级学生，关注实证实验设计与人类情绪状态的定量建模。',
+      about_c1_badge: '研究方向',
+      about_c1_title: '研究者',
+      about_c1_desc: '关注实证实验设计与人类情绪状态的定量建模。',
       about_c2_badge: '情绪 × 生理信号',
       about_c2_title: '情绪与生理信号研究',
       about_c2_desc:
@@ -459,7 +459,7 @@
 
       res_status_pill: '研究进行中',
       res_status_title: '当前状态说明',
-      res_status_body: '硕士论文进行中。此处展示的均为阶段性研究进展，尚未经过同行评审。',
+      res_status_body: '研究进行中。此处展示的均为阶段性研究进展，尚未经过同行评审。',
 
       proj_index: '03 // 项目',
       proj_title: '开源软件与工具',
@@ -581,7 +581,7 @@
       aria_recovery_canvas: 'Simulated physiological exponential recovery curve after a stimulus',
       aria_signal_type: 'Physiological signal type',
 
-      hero_eyebrow: 'Shibaura Institute of Technology · MSc Year 1 · Japan',
+      hero_eyebrow: 'Researcher · Emotion & physiology',
       hero_tagline: 'Does the body read emotion — or just the movie?',
       hero_summary:
         'In public emotional-film datasets, a classifier (an algorithm that predicts categories from signals) that seems to read emotion from <strong>heart rate</strong>, <strong>skin conductance</strong>, and <strong>EEG</strong> is often just recognizing which film clip was playing. My research builds a careful procedure to separate stimulus information from emotion information — alongside open-source tools for research data workflows.',
@@ -600,10 +600,10 @@
       about_index: '01 // ABOUT',
       about_title: 'Research & Engineering Focus',
       about_lead: 'Bridging affective psychology, biosignal measurement, and reproducible software infrastructure.',
-      about_c1_badge: 'MSc · Year 1',
-      about_c1_title: 'Shibaura Institute of Technology',
+      about_c1_badge: 'Focus',
+      about_c1_title: 'Researcher',
       about_c1_desc:
-        "First-year Master's student at Shibaura Institute of Technology, Japan. Focused on empirical study design and quantitative modeling of human affective states.",
+        "Focused on empirical study design and quantitative modeling of human affective states.",
       about_c2_badge: 'Affect × Biosignals',
       about_c2_title: 'Emotion & Physiology Research',
       about_c2_desc:
@@ -659,7 +659,7 @@
       res_tl_title: 'How the question changed',
       res_tl_1: 'Started with in-car environment &amp; comfort — too broad, <strong>so</strong> narrowed to the meaning of emotion words vs. experience.',
       res_tl_2: 'Static ratings were weak, <strong>so</strong> turned to time courses and personal baselines.',
-      res_tl_3: "Joined the lab's physiology-model line.",
+      res_tl_3: "Moved to a physiology-model line.",
       res_tl_4: 'Tested whether the signal reflects emotion or the film.',
       res_tl_5: 'Found the signal is mostly the film, <strong>so</strong> the claim became a separation procedure.',
       res_tl_note: 'Dropped branches are kept on record.',
@@ -672,7 +672,7 @@
 
       res_status_pill: 'WORK IN PROGRESS',
       res_status_title: 'Current Status',
-      res_status_body: "Master's thesis in progress. Results shown are work in progress, not peer-reviewed.",
+      res_status_body: "Research in progress. Results shown are work in progress, not peer-reviewed.",
 
       proj_index: '03 // PROJECTS',
       proj_title: 'Selected Open-Source Work',
