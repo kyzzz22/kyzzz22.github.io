@@ -13,7 +13,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="img/icon.png">
 <link rel="preload" href="font/kuaile.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <div id="milk" aria-hidden="true"><svg viewBox="0 0 1200 60" preserveAspectRatio="none"><path d="M0 34C150 4 300 4 450 28S750 58 900 34 1110 8 1200 34V60H0Z" fill="#fff"/></svg></div>
@@ -33,22 +33,22 @@
       <button class="btn plain" id="back">上一题</button>
       <span id="count" aria-live="polite"></span>
     </div>
-    <div class="qcard">
-      <h2 id="qtext" tabindex="-1"></h2>
-      <div id="opts" role="group" aria-labelledby="qtext"></div>
-    </div>
+    <h2 id="qtext" tabindex="-1"></h2>
+    <div class="buddy" aria-hidden="true"><img id="buddy" alt=""></div>
+    <div id="opts" role="group" aria-labelledby="qtext"></div>
   </section>
 
   <section id="result" hidden></section>
 </main>
 
 <footer>
-  <p>非官方粉丝二创，仅供娱乐，不作商业用途。角色素材来自网友流传的《奶家族谱》，权利归原权利人所有。</p>
+  <p>非官方粉丝二创，仅供娱乐，不作商业用途。角色设定参考网友流传的《奶家族谱》，权利归原权利人所有。</p>
+  <p>角色图由 sheepbooy 的<a href="https://github.com/sheepbooy/naiwa-models">奶蛙 3D 模型库</a>渲染并加白边，遵循 <a href="https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans">CC BY-NC 4.0</a> 许可。</p>
 </footer>
 
 <dialog id="dlg" aria-labelledby="dlgt"><div id="dlgbody"></div></dialog>
 
-<script src="data.js"></script>
-<script src="app.js"></script>
+<script src="data.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

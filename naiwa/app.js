@@ -30,7 +30,9 @@ function score(answers) {
   };
 }
 
-const pic = (c, cls = '') => `<img class="${cls}" src="img/${ROLES[c].img}.webp" alt="${ROLES[c].name}">`;
+const SITE = 'https://kyzzz22.github.io/naiwa/';
+const WECHAT = /MicroMessenger/i.test(navigator.userAgent);
+const pic = (c, cls = '', big = cls === 'hero') => `<img class="${cls}" src="img/${ROLES[c].img}${big ? '' : '-s'}.webp" alt="${ROLES[c].name}">`;
 let order = [], answers = [], cur = 0, locked = false;
 
 function show(id) {
@@ -57,10 +59,11 @@ function start() {
 function ask() {
   locked = false;
   const q = QUESTIONS[cur];
-  $('#count').textContent = `第 ${cur + 1} 题，共 ${QUESTIONS.length} 题`;
+  $('#count').textContent = `${cur + 1} / ${QUESTIONS.length}`;
   $('#back').textContent = cur ? '上一题' : '退出';
   $('#qtext').textContent = q.q;
   $('#opts').innerHTML = order[cur].map((k) => `<button class="opt" data-k="${k}" aria-pressed="${answers[cur] === k}">${q.o[k]}</button>`).join('');
+  $('#buddy').src = `img/${ROLES[codes[cur * 5 % 16]].img}-s.webp`;
   setMilk((cur + 1) / QUESTIONS.length * 0.88);
   $('#qtext').focus({ preventScroll: true });
   scrollTo(0, 0);
@@ -80,23 +83,24 @@ function finish(r, shared) {
   const me = ROLES[r.code], to = ROLES[me.to];
   history.replaceState(null, '', '#' + r.code);
   const facts = r.bars ? `<h2>奶家成分表</h2><dl class="facts">${r.bars.map(([n, v]) =>
-    `<div><dt>${n}</dt><dd class="bar"><i style="width:${v}%"></i></dd><dd class="num">${v}%</dd></div>`).join('')}</dl>` : '<h2>物种档案</h2><br>';
+    `<div><dt>${n}</dt><dd class="bar"><i style="width:${v}%"></i></dd><dd class="num">${v}%</dd></div>`).join('')}</dl>` : '';
   const mut = !r.bars ? '' : r.mut
     ? `<div class="panel mut">${pic(r.mut.code)}<div><h3>基因突变率 ${r.mut.rate}%，体内潜伏着一只${ROLES[r.mut.code].name}</h3><p>${MUTATIONS[r.mut.key].replace('{r}', ROLES[r.mut.code].name)}</p></div></div>`
     : '<div class="panel mut pure"><div><h3>基因纯度过高</h3><p>你体内没有第二个声音，收容所建议你偶尔怀疑一下自己。</p></div></div>';
   $('#result').innerHTML = `
     ${shared ? '<p class="note">这是别人的鉴定结果，你的还没出来。</p>' : ''}
     <div class="carton">
-      <div class="front"><p class="code">${r.code}</p><div class="pic">${pic(r.code)}</div><h1 tabindex="-1">${me.name}</h1><p class="tag">${me.tag}</p></div>
-      <div class="side">${facts}<p>${me.text}</p></div>
+      <div class="front"><p class="code">${r.code}</p><div class="pic">${pic(r.code, '', true)}</div><h1 tabindex="-1">${me.name}</h1><p class="tag">${me.tag}</p></div>
+      <div class="side"><p class="say">${me.text}</p>${facts}</div>
     </div>
     <div class="more">${mut}
       <div class="panel${mut ? '' : ' wide'}">${pic(me.to)}<div><h3>${me.tree ? '族谱宿命' : '反码宿命'}：${to.name}</h3><p>${me.fate}</p></div></div>
     </div>
     <p class="dna">${DNA}</p>
-    <div class="acts">${shared ? '<button class="btn big" data-act="start">我也要鉴定</button>'
-      : '<button class="btn" data-act="image">生成分享图</button><button class="btn white" data-act="copy">复制结果链接</button><button class="btn white" data-act="start">重新鉴定</button>'}
-      <button class="btn white" data-act="home">查看全部奶家人</button></div>`;
+    <div class="acts">${shared ? '<button class="btn big main" data-act="start">我也要鉴定</button>'
+      : '<button class="btn main" data-act="image">生成分享图</button><button class="btn white" data-act="copy">复制结果链接</button><button class="btn white" data-act="start">重新鉴定</button>'}
+      <button class="btn white" data-act="home">查看全部奶家人</button></div>
+    <div class="stick">${shared ? '<button class="btn" data-act="start">我也要鉴定</button>' : '<button class="btn" data-act="image">生成分享图</button>'}</div>`;
   $('#result').onclick = (e) => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
@@ -127,8 +131,8 @@ function openRole(c) {
 
 const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 async function drawShare(r) {
-  const me = ROLES[r.code], W = 1080, H = 1620;
-  const [im] = await Promise.all([load(`img/${me.img}.webp`), document.fonts.load('80px Kuaile', me.name + me.tag)]);
+  const me = ROLES[r.code], W = 1080, H = 1740;
+  const [im, qr] = await Promise.all([load(`img/${me.img}.webp`), load('img/qr.png'), document.fonts.load('80px Kuaile', me.name + me.tag)]);
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const g = cv.getContext('2d');
   const F = getComputedStyle(document.documentElement), head = F.getPropertyValue('--head'), body = F.getPropertyValue('--body');
@@ -144,7 +148,7 @@ async function drawShare(r) {
   g.drawImage(im, (W - iw) / 2, 240 + (430 - ih) / 2, iw, ih);
   t(me.name, W / 2, 798, 120, deep, { a: 'center' });
   t(me.tag, W / 2, 862, 42, deep, { a: 'center' });
-  g.fillStyle = '#fff'; g.fillRect(80, 900, 920, 590);
+  g.fillStyle = '#fff'; g.fillRect(80, 900, 920, 550);
   r.bars.forEach(([n, v], i) => {
     const y = 965 + i * 62;
     t(n, 130, y, 34, deep, { b: 1, w: 600 });
@@ -160,17 +164,30 @@ async function drawShare(r) {
     if (g.measureText(line + ch).width > 820 && !bad.includes(ch)) { t(line, 130, y, 33, deep, { b: 1 }); line = ch; y += 52; } else line += ch;
   }
   t(line, 130, y, 33, deep, { b: 1 });
-  t('测测你是哪一位奶家人', W / 2, 1546, 40, '#ffd84a', { a: 'center' });
-  t((location.host + location.pathname).replace(/index\.html$/, ''), W / 2, 1592, 28, '#fff', { a: 'center', b: 1 });
-  return cv.toDataURL('image/png');
+  g.drawImage(qr, 80, 1484, 200, 200);
+  t('扫码测测', 316, 1552, 56, '#ffd84a');
+  t('你是哪一位奶家人', 316, 1622, 56, '#ffd84a');
+  t(SITE.slice(8), 318, 1674, 28, '#fff', { b: 1 });
+  t('角色模型：sheepbooy，CC BY-NC 4.0', W - 80, 1722, 20, '#c9d6f5', { a: 'right', b: 1 });
+  return cv;
 }
 async function shareImage(r) {
+  const btns = document.querySelectorAll('[data-act=image]');
+  btns.forEach((b) => { b.textContent = '正在生成'; b.disabled = true; });
   try {
-    const url = await drawShare(r);
-    openDlg(`<h2 id="dlgt" style="font-size:28px;margin-bottom:12px">长按或右键图片也能保存</h2><img class="share" src="${url}" alt="${ROLES[r.code].name}的鉴定结果图"><a class="btn" data-lead download="naiwa-${r.code}.png" href="${url}">保存图片</a>`);
+    const cv = await drawShare(r), name = `naiwa-${r.code}.png`, touch = matchMedia('(pointer:coarse)').matches;
+    const blob = await new Promise((ok) => cv.toBlob(ok, 'image/png'));
+    const file = new File([blob], name, { type: 'image/png' });
+    const canShare = !WECHAT && touch && navigator.canShare && navigator.canShare({ files: [file] });
+    const act = canShare ? '<button class="btn" data-lead id="send">发给朋友</button>'
+      : WECHAT ? '' : `<a class="btn" data-lead download="${name}" href="${URL.createObjectURL(blob)}">保存图片</a>`;
+    // 微信里只有 data 地址的图片能长按保存
+    openDlg(`<h2 id="dlgt" style="font-size:26px;text-align:center;margin-bottom:10px">${touch ? '长按图片保存' : '你的鉴定结果图'}</h2><img class="share" src="${cv.toDataURL('image/png')}" alt="${ROLES[r.code].name}的鉴定结果图">${act}`);
+    if (canShare) $('#send').onclick = () => navigator.share({ files: [file] }).catch(() => {});
   } catch {
     openDlg('<h2 id="dlgt">图片没有生成</h2><p>角色图没加载出来。检查网络后再点一次“生成分享图”，或者直接截图。</p>');
   }
+  btns.forEach((b) => { b.textContent = '生成分享图'; b.disabled = false; });
 }
 
 const codes = Object.keys(ROLES);
