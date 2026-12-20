@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="ky — Researching whether physiological signals (heart rate, skin conductance, EEG) reflect emotion or the stimulus itself, alongside open-source research data tools.">
+  <meta name="theme-color" content="#040a14">
+  <title>VAD 情绪词宇宙 — ky</title>
+
+  <!-- Optional Google Fonts (non-blocking, works cleanly offline via file://) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&family=Noto+Sans+JP:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap"
+    media="print"
+    onload="this.media='all'"
+  >
+  <noscript>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&family=Noto+Sans+JP:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap"
+    >
+  </noscript>
+
+  <link rel="stylesheet" href="../research/style.css">
+</head>
+<body class="vad-only">
+  <main id="main-content" style="padding-top:24px">
+    <p style="max-width:1200px;margin:0 auto;padding:0 24px"><a href="../" style="color:inherit">← 回到桌面</a></p>
+    <section id="lab" class="section">
+      <div class="container">
+        <header class="section-header reveal">
+          <span class="section-index" data-i18n="lab_index">04 // INTERACTIVE LAB</span>
+          <h2 class="section-title" data-i18n="lab_title">Interactive Lab</h2>
+          <p class="section-lead" data-i18n="lab_lead">
+            Explore dimensional affect locally with the NRC-VAD Explorer, and inspect idealized post-stimulus HR/SCL recovery curves.
+          </p>
+        </header>
+
+        <div class="demos-stack">
+          <!-- Lab 01: VAD Explorer (Real local NRC-VAD Lexicon v2.1 / v1 + illustrative fallback) -->
+          <article id="vad-explorer" class="demo-module demo-featured glass-panel reveal" aria-labelledby="vad-explorer-title">
+            <div class="demo-header">
+              <div class="demo-title-col">
+                <div class="demo-kicker-row">
+                  <span class="demo-kicker" data-i18n="vad_kicker">LAB 01 · AFFECTIVE LEXICON</span>
+                  <span class="sim-badge vad-data-badge" id="vad-data-badge" data-i18n="vad_badge_illustrative">Illustrative — not NRC data</span>
+                </div>
+                <h3 id="vad-explorer-title" class="demo-title" data-i18n="vad_title">VAD Explorer</h3>
+              </div>
+              <p class="demo-subtitle" data-i18n="vad_subtitle">
+                Explore Valence × Arousal × Dominance in 3D. Load the NRC-VAD Lexicon v2.1 locally in your browser to search ~55k English terms, inspect nearest neighbors, compare words, and blend emotions.
+              </p>
+            </div>
+
+            <!-- Local Lexicon Loader & Drag-and-Drop Zone -->
+            <div
+              id="vad-dropzone"
+              class="vad-dropzone"
+              role="region"
+              aria-label="Load NRC-VAD lexicon locally"
+              data-i18n-aria="aria_vad_dropzone"
+            >
+              <input
+                type="file"
+                id="vad-file-input"
+                class="sr-only"
+                accept=".txt,.tsv,.csv,text/plain,text/tab-separated-values"
+                aria-label="Choose NRC-VAD lexicon file"
+                data-i18n-aria="aria_vad_file_input"
+              >
+              <div class="vad-dropzone-main">
+                <div class="vad-dropzone-actions">
+                  <button type="button" class="btn btn-primary btn-compact" id="vad-load-btn" data-i18n="vad_load_btn">
+                    Load NRC-VAD file
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-compact" id="vad-reset-lex-btn" hidden data-i18n="vad_reset_lex">
+                    Use illustrative anchors
+                  </button>
+                  <a
+                    href="https://saifmohammad.com/WebPages/nrc-vad.html"
+                    class="vad-download-link"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-i18n="vad_download_link"
+                  >
+                    Download NRC-VAD Lexicon ↗
+                  </a>
+                </div>
+                <div class="vad-dropzone-copy">
+                  <span class="vad-drop-hint" data-i18n="vad_drop_hint">
+                    Or drag &amp; drop NRC-VAD-Lexicon-v2.1.txt here (v1 0–1 files auto-rescaled to [-1, 1]).
+                  </span>
+                  <span class="vad-local-note" data-i18n="vad_local_note">
+                    Processed 100% locally in your browser — nothing is uploaded.
+                  </span>
+                </div>
+              </div>
+              <div class="vad-load-status" id="vad-load-status" role="status" aria-live="polite">
+                12 illustrative anchors active
+              </div>
+            </div>
+            <p class="sr-only" id="vad-live-status" role="status" aria-live="polite" aria-atomic="true"></p>
+
+            <!-- Search, Index of Terms & Filters Toolbar -->
+            <div class="vad-toolbar">
+              <div class="vad-search-row">
+                <div class="vad-search-box">
+                  <label for="vad-search-input" class="sr-only" data-i18n="vad_search_label">Search English terms</label>
+                  <input
+                    type="search"
+                    id="vad-search-input"
+                    class="vad-search-input"
+                    role="combobox"
+                    autocomplete="off"
+                    spellcheck="false"
+                    aria-autocomplete="list"
+                    aria-expanded="false"
+                    aria-controls="vad-search-listbox"
+                    aria-label="Search English lexicon terms"
+                    data-i18n-aria="aria_vad_search"
+                    placeholder="Search terms (prefix autocomplete)..."
+                    data-i18n-placeholder="vad_search_placeholder"
+                  >
+                  <button
+                    type="button"
+                    class="vad-pin-btn"
+                    id="vad-pin-btn"
+                    data-i18n="vad_pin_btn"
+                  >
+                    Pin label
+                  </button>
+                  <ul
+                    id="vad-search-listbox"
+                    class="vad-autocomplete-list"
+                    role="listbox"
+                    aria-label="Search suggestions"
+                    data-i18n-aria="aria_vad_suggestions"
+                    hidden
+                  ></ul>
+                </div>
+
+                <div class="vad-pinned-wrap" id="vad-pinned-wrap" hidden>
+                  <span class="vad-strip-label" data-i18n="vad_pinned_label">Highlighted</span>
+                  <div class="vad-pinned-list" id="vad-pinned-list"></div>
+                  <button type="button" class="vad-clear-pins-btn" id="vad-clear-pins-btn" data-i18n="vad_clear_pins">Clear</button>
+                </div>
+              </div>
+
+              <!-- Index of common emotion terms (16 quick-pick chips) -->
+              <div class="vad-strip-row">
+                <span class="vad-strip-label" data-i18n="vad_index_label">Index of terms</span>
+                <div
+                  class="vad-chips-group vad-quick-chips"
+                  id="vad-quick-chips"
+                  role="group"
+                  aria-label="Common emotion terms index"
+                  data-i18n-aria="aria_vad_quick_chips"
+                >
+                  <button type="button" class="preset-btn vad-chip" data-term="joy">joy</button>
+                  <button type="button" class="preset-btn vad-chip" data-term="anger">anger</button>
+                  <button type="button" class="preset-btn vad-chip" data-term="fear">fear</button>
+                  <button type="button" class="preset-btn vad-chip" data-term="sadness">sadness</button>
+                  <button type="button" class="preset-btn vad-chip" data-term="calm">calm</button>
+                  <button type="button" class="preset-btn vad-chip" data-term="bored">bored</button>
+                  <button type="button" class="preset-btn vad-chip" data-term="excited">excited</button>
+                  <button type="button" class="preset-btn vad-chip" data-term="relieved">relieved</button>
+                  <button type="button" class="preset-btn vad-chip" data-term="content">content</button>
+                  <button type="button" class="preset-btn vad-chip" data-term="anxious">anxious</button>
+                  <button type="button" class="preset-btn vad-chip" data-term="love">love</button>
+                  <button type="button" class="preset-btn vad-chip" data-term="disgust">disgust</button>
+                  <button type="button" class="preset-btn vad-chip" data-term="surprise">surprise</button>
+                  <button type="button" class="preset-btn vad-chip" data-term="pride">pride</button>
+                  <button type="button" class="preset-btn vad-chip" data-term="shame">shame</button>
+                  <button type="button" class="preset-btn vad-chip" data-term="loneliness">loneliness</button>
+                </div>
+              </div>
+
+              <!-- Quadrant & Dominance Filters -->
+              <div class="vad-filters-row">
+                <div class="vad-filter-group">
+                  <span class="vad-strip-label" data-i18n="vad_filter_quad_lbl">Quadrant</span>
+                  <div class="vad-chips-group" role="group" aria-label="Quadrant filter" data-i18n-aria="aria_vad_quad_filter">
+                    <button type="button" class="filter-chip is-active" data-quad="all" aria-pressed="true" data-i18n="vad_filter_all">All</button>
+                    <button type="button" class="filter-chip" data-quad="q1" aria-pressed="false" data-i18n="vad_filter_q1">+V +A</button>
+                    <button type="button" class="filter-chip" data-quad="q2" aria-pressed="false" data-i18n="vad_filter_q2">−V +A</button>
+                    <button type="button" class="filter-chip" data-quad="q3" aria-pressed="false" data-i18n="vad_filter_q3">−V −A</button>
+                    <button type="button" class="filter-chip" data-quad="q4" aria-pressed="false" data-i18n="vad_filter_q4">+V −A</button>
+                  </div>
+                </div>
+
+                <div class="vad-filter-group">
+                  <span class="vad-strip-label" data-i18n="vad_filter_dom_lbl">Dominance</span>
+                  <div class="vad-chips-group" role="group" aria-label="Dominance range filter" data-i18n-aria="aria_vad_dom_filter">
+                    <button type="button" class="filter-chip is-active" data-dom-range="all" aria-pressed="true" data-i18n="vad_dom_all">All D</button>
+                    <button type="button" class="filter-chip" data-dom-range="low" aria-pressed="false" data-i18n="vad_dom_low">Low D</button>
+                    <button type="button" class="filter-chip" data-dom-range="mid" aria-pressed="false" data-i18n="vad_dom_mid">Mid D</button>
+                    <button type="button" class="filter-chip" data-dom-range="high" aria-pressed="false" data-i18n="vad_dom_high">High D</button>
+                  </div>
+                </div>
+
+                <span class="vad-filter-count" id="vad-filter-count">12 / 12</span>
+              </div>
+            </div>
+
+            <!-- Main Explorer Workspace: 3D Scatter + Histograms (left) & Mode Controls (right) -->
+            <div class="demo-body demo-body-vad">
+              <div class="vad-visual-col">
+                <div class="canvas-stage vad-stage">
+                  <div class="vad-canvas-toolbar">
+                    <div class="vad-tool-group" role="group" aria-label="Canvas pointer mode" data-i18n-aria="aria_vad_drag_mode">
+                      <button type="button" class="tool-btn is-active" data-drag-mode="orbit" aria-pressed="true" data-i18n="vad_drag_orbit">Rotate 3D</button>
+                      <button type="button" class="tool-btn" data-drag-mode="probe" aria-pressed="false" data-i18n="vad_drag_probe">Drag Probe</button>
+                    </div>
+                    <div class="vad-tool-group" role="group" aria-label="3D view and zoom controls" data-i18n-aria="aria_vad_camera_controls">
+                      <button type="button" class="tool-btn" data-view="front" data-i18n="vad_view_front">V×A</button>
+                      <button type="button" class="tool-btn is-active" data-view="iso" data-i18n="vad_view_iso">3D</button>
+                      <button type="button" class="tool-btn" data-view="top" data-i18n="vad_view_top">V×D</button>
+                      <button type="button" class="tool-btn tool-btn-icon" id="vad-zoom-out" aria-label="Zoom out" data-i18n-aria="aria_vad_zoom_out">−</button>
+                      <button type="button" class="tool-btn tool-btn-icon" id="vad-zoom-in" aria-label="Zoom in" data-i18n-aria="aria_vad_zoom_in">+</button>
+                      <button type="button" class="tool-btn tool-btn-icon" id="vad-view-reset" aria-label="Reset 3D view" data-i18n-aria="aria_vad_view_reset">↺</button>
+                    </div>
+                    <span class="vad-cloud-meta" id="vad-cloud-meta">12 points</span>
+                  </div>
+
+                  <canvas
+                    id="vad-canvas"
+                    tabindex="0"
+                    role="application"
+                    aria-label="Interactive 3D Valence, Arousal, and Dominance scatter plot. Drag to rotate, drag probe orb or click to probe, scroll to zoom, or use arrow keys."
+                    data-i18n-aria="aria_vad_canvas"
+                  ></canvas>
+                  <div class="canvas-hint" data-i18n="vad_canvas_hint">
+                    Drag to rotate 3D · Drag orb or click to probe V×A · Scroll to zoom · Arrow / [ ] / Q E keys
+                  </div>
+                </div>
+
+                <!-- Lexicon V / A / D Distribution Histograms & Percentiles -->
+                <div class="vad-hist-card">
+                  <div class="vad-hist-header">
+                    <span class="vad-hist-title" data-i18n="vad_hist_title">Lexicon Distributions &amp; Percentiles</span>
+                    <span class="vad-hist-target" id="vad-hist-target">joy</span>
+                  </div>
+                  <div class="vad-hist-grid">
+                    <div class="vad-hist-cell">
+                      <div class="vad-hist-meta">
+                        <span class="vad-hist-axis" data-i18n="vad_axis_v_short">Valence (V)</span>
+                        <span class="vad-pct-val" id="vad-pct-v">--</span>
+                      </div>
+                      <canvas id="vad-hist-v" class="vad-hist-canvas" role="img" aria-label="Valence histogram" data-i18n-aria="aria_vad_hist_v"></canvas>
+                    </div>
+                    <div class="vad-hist-cell">
+                      <div class="vad-hist-meta">
+                        <span class="vad-hist-axis" data-i18n="vad_axis_a_short">Arousal (A)</span>
+                        <span class="vad-pct-val" id="vad-pct-a">--</span>
+                      </div>
+                      <canvas id="vad-hist-a" class="vad-hist-canvas" role="img" aria-label="Arousal histogram" data-i18n-aria="aria_vad_hist_a"></canvas>
+                    </div>
+                    <div class="vad-hist-cell">
+                      <div class="vad-hist-meta">
+                        <span class="vad-hist-axis" data-i18n="vad_axis_d_short">Dominance (D)</span>
+                        <span class="vad-pct-val" id="vad-pct-d">--</span>
+                      </div>
+                      <canvas id="vad-hist-d" class="vad-hist-canvas" role="img" aria-label="Dominance histogram" data-i18n-aria="aria_vad_hist_d"></canvas>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right Sidebar: Probe/kNN · Compare · Blend -->
+              <div class="demo-controls vad-controls">
+                <div class="vad-mode-tablist" role="tablist" aria-label="VAD Explorer modes" data-i18n-aria="aria_vad_mode_tabs">
+                  <button
+                    type="button"
+                    role="tab"
+                    id="vad-tab-probe"
+                    class="vad-mode-tab is-active"
+                    aria-selected="true"
+                    aria-controls="vad-pane-probe"
+                    tabindex="0"
+                    data-vad-mode="probe"
+                    data-i18n="vad_mode_probe"
+                  >
+                    Probe &amp; kNN
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="vad-tab-compare"
+                    class="vad-mode-tab"
+                    aria-selected="false"
+                    aria-controls="vad-pane-compare"
+                    tabindex="-1"
+                    data-vad-mode="compare"
+                    data-i18n="vad_mode_compare"
+                  >
+                    Compare
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    id="vad-tab-blend"
+                    class="vad-mode-tab"
+                    aria-selected="false"
+                    aria-controls="vad-pane-blend"
+                    tabindex="-1"
+                    data-vad-mode="blend"
+                    data-i18n="vad_mode_blend"
+                  >
+                    Blend
+                  </button>
+                </div>
+
+                <!-- Mode Pane 1: Probe & kNN -->
+                <div id="vad-pane-probe" class="vad-pane" role="tabpanel" aria-labelledby="vad-tab-probe">
+                  <div class="readout-hero">
+                    <div class="readout-label-row">
+                      <span class="readout-kicker" data-i18n="vad_nearest_kicker">NEAREST WORD</span>
+                      <span class="readout-dist" id="vad-nearest-dist">d = 0.000</span>
+                    </div>
+                    <div class="readout-primary" id="vad-nearest-word">joy</div>
+                    <div class="vad-coords" aria-label="Current VAD coordinates" data-i18n-aria="aria_vad_coords">
+                      <span class="coord-chip">V <strong id="vad-val-v">+0.65</strong></span>
+                      <span class="coord-chip">A <strong id="vad-val-a">+0.45</strong></span>
+                      <span class="coord-chip">D <strong id="vad-val-d">+0.50</strong></span>
+                    </div>
+                  </div>
+
+                  <div class="sliders-stack">
+                    <div class="slider-group">
+                      <div class="slider-header">
+                        <label for="vad-dominance" data-i18n="vad_dom_label">Dominance (D)</label>
+                        <output for="vad-dominance" id="vad-dom-output">+0.50</output>
+                      </div>
+                      <input type="range" id="vad-dominance" min="-1" max="1" step="0.01" value="0.50">
+                      <div class="slider-scale">
+                        <span data-i18n="vad_dom_min">-1.0 Submissive (small, dim)</span>
+                        <span data-i18n="vad_dom_max">+1.0 Dominant (large, bright)</span>
+                      </div>
+                    </div>
+
+                    <div class="slider-group">
+                      <div class="slider-header">
+                        <label for="vad-k-slider" data-i18n="vad_k_label">Nearest neighbors (k)</label>
+                        <output for="vad-k-slider" id="vad-k-output">8</output>
+                      </div>
+                      <input type="range" id="vad-k-slider" min="3" max="20" step="1" value="8">
+                    </div>
+                  </div>
+
+                  <div class="neighbors-panel">
+                    <div class="neighbors-title" data-i18n="vad_neighbors_title">Nearest Words (3D Euclidean)</div>
+                    <ul class="neighbors-list" id="vad-neighbors-list"></ul>
+                  </div>
+                </div>
+
+                <!-- Mode Pane 2: Compare Two Words -->
+                <div id="vad-pane-compare" class="vad-pane" role="tabpanel" aria-labelledby="vad-tab-compare" hidden>
+                  <div class="vad-compare-inputs">
+                    <div class="vad-word-field">
+                      <label for="vad-cmp-a" class="vad-field-label vad-label-a" data-i18n="vad_cmp_word_a">Word A</label>
+                      <div class="vad-ac-wrap">
+                        <input
+                          type="text"
+                          id="vad-cmp-a"
+                          class="vad-text-input"
+                          autocomplete="off"
+                          spellcheck="false"
+                          value="joy"
+                          role="combobox"
+                          aria-autocomplete="list"
+                          aria-expanded="false"
+                          aria-controls="vad-cmp-a-list"
+                          placeholder="Type word A..."
+                          data-i18n-placeholder="vad_cmp_placeholder_a"
+                        >
+                        <ul id="vad-cmp-a-list" class="vad-autocomplete-list" role="listbox" hidden></ul>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      class="vad-swap-btn"
+                      id="vad-cmp-swap"
+                      aria-label="Swap Word A and Word B"
+                      data-i18n-aria="aria_vad_swap"
+                    >
+                      ⇄
+                    </button>
+
+                    <div class="vad-word-field">
+                      <label for="vad-cmp-b" class="vad-field-label vad-label-b" data-i18n="vad_cmp_word_b">Word B</label>
+                      <div class="vad-ac-wrap">
+                        <input
+                          type="text"
+                          id="vad-cmp-b"
+                          class="vad-text-input"
+                          autocomplete="off"
+                          spellcheck="false"
+                          value="sadness"
+                          role="combobox"
+                          aria-autocomplete="list"
+                          aria-expanded="false"
+                          aria-controls="vad-cmp-b-list"
+                          placeholder="Type word B..."
+                          data-i18n-placeholder="vad_cmp_placeholder_b"
+                        >
+                        <ul id="vad-cmp-b-list" class="vad-autocomplete-list" role="listbox" hidden></ul>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="vad-mini-presets" id="vad-cmp-presets" role="group" aria-label="Sample word pairs" data-i18n-aria="aria_vad_cmp_presets">
+                    <button type="button" class="preset-btn" data-pair="joy|sadness">joy vs sadness</button>
+                    <button type="button" class="preset-btn" data-pair="anger|fear">anger vs fear</button>
+                    <button type="button" class="preset-btn" data-pair="calm|pride">calm vs pride</button>
+                  </div>
+
+                  <div class="readout-hero vad-cmp-hero" id="vad-cmp-hero">
+                    <div class="readout-label-row">
+                      <span class="readout-kicker" data-i18n="vad_cmp_dist_kicker">3D EUCLIDEAN DISTANCE</span>
+                      <span class="readout-dist" id="vad-cmp-pair-label">joy → sadness</span>
+                    </div>
+                    <div class="readout-primary vad-mono-primary" id="vad-cmp-dist">d = 0.000</div>
+                    <div class="vad-cmp-coords-pair" id="vad-cmp-coords-pair"></div>
+                  </div>
+
+                  <div class="vad-delta-panel" id="vad-cmp-deltas">
+                    <div class="neighbors-title" data-i18n="vad_cmp_deltas_title">Per-Axis Differences (B − A)</div>
+                    <div class="vad-delta-rows" id="vad-cmp-delta-rows"></div>
+                  </div>
+                </div>
+
+                <!-- Mode Pane 3: Emotion Blend (2–3 words with weights) -->
+                <div id="vad-pane-blend" class="vad-pane" role="tabpanel" aria-labelledby="vad-tab-blend" hidden>
+                  <div class="vad-blend-slots">
+                    <div class="vad-blend-slot">
+                      <div class="vad-blend-slot-top">
+                        <label for="vad-blend-w1" class="vad-field-label" data-i18n="vad_blend_w1">Word 1</label>
+                        <output for="vad-blend-wt1" id="vad-blend-pct1" class="vad-blend-pct">50%</output>
+                      </div>
+                      <div class="vad-blend-slot-controls">
+                        <div class="vad-ac-wrap">
+                          <input
+                            type="text"
+                            id="vad-blend-w1"
+                            class="vad-text-input"
+                            autocomplete="off"
+                            spellcheck="false"
+                            value="joy"
+                            role="combobox"
+                            aria-autocomplete="list"
+                            aria-expanded="false"
+                            aria-controls="vad-blend-w1-list"
+                            placeholder="Word 1..."
+                            data-i18n-placeholder="vad_blend_placeholder"
+                          >
+                          <ul id="vad-blend-w1-list" class="vad-autocomplete-list" role="listbox" hidden></ul>
+                        </div>
+                        <input
+                          type="range"
+                          id="vad-blend-wt1"
+                          min="0"
+                          max="100"
+                          step="1"
+                          value="50"
+                          aria-label="Weight for word 1"
+                          data-i18n-aria="aria_vad_blend_wt1"
+                        >
+                      </div>
+                    </div>
+
+                    <div class="vad-blend-slot">
+                      <div class="vad-blend-slot-top">
+                        <label for="vad-blend-w2" class="vad-field-label" data-i18n="vad_blend_w2">Word 2</label>
+                        <output for="vad-blend-wt2" id="vad-blend-pct2" class="vad-blend-pct">50%</output>
+                      </div>
+                      <div class="vad-blend-slot-controls">
+                        <div class="vad-ac-wrap">
+                          <input
+                            type="text"
+                            id="vad-blend-w2"
+                            class="vad-text-input"
+                            autocomplete="off"
+                            spellcheck="false"
+                            value="sadness"
+                            role="combobox"
+                            aria-autocomplete="list"
+                            aria-expanded="false"
+                            aria-controls="vad-blend-w2-list"
+                            placeholder="Word 2..."
+                            data-i18n-placeholder="vad_blend_placeholder"
+                          >
+                          <ul id="vad-blend-w2-list" class="vad-autocomplete-list" role="listbox" hidden></ul>
+                        </div>
+                        <input
+                          type="range"
+                          id="vad-blend-wt2"
+                          min="0"
+                          max="100"
+                          step="1"
+                          value="50"
+                          aria-label="Weight for word 2"
+                          data-i18n-aria="aria_vad_blend_wt2"
+                        >
+                      </div>
+                    </div>
+
+                    <div class="vad-blend-slot">
+                      <div class="vad-blend-slot-top">
+                        <label for="vad-blend-w3" class="vad-field-label" data-i18n="vad_blend_w3">Word 3 (optional)</label>
+                        <div class="vad-blend-slot-right">
+                          <output for="vad-blend-wt3" id="vad-blend-pct3" class="vad-blend-pct">0%</output>
+                          <button type="button" class="vad-slot-clear" id="vad-blend-clear3" aria-label="Clear word 3" data-i18n-aria="aria_vad_blend_clear3">×</button>
+                        </div>
+                      </div>
+                      <div class="vad-blend-slot-controls">
+                        <div class="vad-ac-wrap">
+                          <input
+                            type="text"
+                            id="vad-blend-w3"
+                            class="vad-text-input"
+                            autocomplete="off"
+                            spellcheck="false"
+                            value=""
+                            role="combobox"
+                            aria-autocomplete="list"
+                            aria-expanded="false"
+                            aria-controls="vad-blend-w3-list"
+                            placeholder="Optional 3rd word..."
+                            data-i18n-placeholder="vad_blend_placeholder_opt"
+                          >
+                          <ul id="vad-blend-w3-list" class="vad-autocomplete-list" role="listbox" hidden></ul>
+                        </div>
+                        <input
+                          type="range"
+                          id="vad-blend-wt3"
+                          min="0"
+                          max="100"
+                          step="1"
+                          value="0"
+                          aria-label="Weight for word 3"
+                          data-i18n-aria="aria_vad_blend_wt3"
+                        >
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="vad-mini-presets" id="vad-blend-presets" role="group" aria-label="Sample emotion blends" data-i18n-aria="aria_vad_blend_presets">
+                    <button type="button" class="preset-btn" data-blend="joy:50|sadness:50">joy + sadness</button>
+                    <button type="button" class="preset-btn" data-blend="anger:50|fear:50">anger + fear</button>
+                    <button type="button" class="preset-btn" data-blend="joy:40|calm:35|pride:25">joy + calm + pride</button>
+                  </div>
+
+                  <div class="readout-hero vad-blend-hero">
+                    <div class="readout-label-row">
+                      <span class="readout-kicker" data-i18n="vad_blend_kicker">BLENDED VAD POINT</span>
+                      <span class="readout-dist" id="vad-blend-top-dist">d = 0.000</span>
+                    </div>
+                    <div class="readout-primary" id="vad-blend-top-word">--</div>
+                    <div class="vad-coords" aria-label="Blended VAD coordinates" data-i18n-aria="aria_vad_blend_coords">
+                      <span class="coord-chip">V <strong id="vad-blend-v">+0.00</strong></span>
+                      <span class="coord-chip">A <strong id="vad-blend-a">+0.00</strong></span>
+                      <span class="coord-chip">D <strong id="vad-blend-d">+0.00</strong></span>
+                    </div>
+                  </div>
+
+                  <div class="neighbors-panel">
+                    <div class="neighbors-title" data-i18n="vad_blend_neighbors_title">Nearest Words to Blend</div>
+                    <ul class="neighbors-list" id="vad-blend-neighbors-list"></ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Attribution & License Notice -->
+            <footer class="vad-attribution">
+              <p class="vad-attr-line" data-i18n-html="vad_attribution_html">
+                Uses the <strong>NRC VAD Lexicon v2.1</strong>, created by Saif M. Mohammad at the National Research Council Canada (<a href="https://arxiv.org/abs/2503.23547" target="_blank" rel="noopener noreferrer">arXiv:2503.23547</a>; v1: <a href="https://aclanthology.org/P18-1017/" target="_blank" rel="noopener noreferrer">ACL 2018 P18-1017</a>). Lexicon files are not bundled or redistributed here (non-commercial research &amp; education terms apply) — download directly from the <a href="https://saifmohammad.com/WebPages/nrc-vad.html" target="_blank" rel="noopener noreferrer">official NRC-VAD page</a>.
+              </p>
+              <p class="vad-attr-sub" data-i18n-html="vad_lang_note_html">
+                Loaded lexicon entries stay in English; NRC also offers translated versions on the <a href="https://saifmohammad.com/WebPages/nrc-vad.html" target="_blank" rel="noopener noreferrer">official NRC-VAD page</a>.
+              </p>
+            </footer>
+          </article>
+
+          <!-- Lab 02: HR / SCL Recovery Curve -->
+          <article id="recovery-curve" class="demo-module glass-panel reveal" aria-labelledby="recovery-demo-title">
+            <div class="demo-header">
+              <div class="demo-title-col">
+                <div class="demo-kicker-row">
+                  <span class="demo-kicker" data-i18n="rec_kicker">LAB 02 · RECOVERY MODEL</span>
+                  <span class="sim-badge" data-i18n="sim_badge">Simulation — illustrative, not study data</span>
+                </div>
+                <h3 id="recovery-demo-title" class="demo-title" data-i18n="rec_title">HR / SCL Recovery Curve</h3>
+              </div>
+              <p class="demo-subtitle" data-i18n-html="rec_subtitle">
+                Exponential recovery <code class="inline-formula">y(t) = B + A·e<sup>−t/τ</sup></code> following a stimulus at <code class="inline-formula">t = 0</code>.
+              </p>
+            </div>
+
+            <div class="demo-body demo-body-recovery">
+              <div class="canvas-stage recovery-stage">
+                <canvas
+                  id="recovery-canvas"
+                  role="img"
+                  aria-label="Simulated physiological exponential recovery curve after a stimulus"
+                  data-i18n-aria="aria_recovery_canvas"
+                ></canvas>
+                <div class="canvas-hint" data-i18n="rec_canvas_hint">Hover along the curve to inspect instantaneous recovery</div>
+              </div>
+
+              <div class="demo-controls">
+                <div class="mode-switch" role="group" aria-label="Physiological signal type" data-i18n-aria="aria_signal_type">
+                  <button type="button" class="mode-btn is-active" data-signal="hr" aria-pressed="true">
+                    HR (bpm)
+                  </button>
+                  <button type="button" class="mode-btn" data-signal="scl" aria-pressed="false">
+                    SCL (µS)
+                  </button>
+                </div>
+
+                <div class="readout-hero recovery-highlight">
+                  <div class="readout-label-row">
+                    <span class="readout-kicker" data-i18n="rec_t90_kicker">TIME TO 90% RECOVERY</span>
+                    <span class="readout-dist" data-i18n="rec_t90_sub">within 0.1·A of baseline</span>
+                  </div>
+                  <div class="readout-primary" id="rec-t90-value">18.42 s</div>
+                  <div class="formula-line" id="rec-formula-line">
+                    t₉₀ = τ · ln(10) = 8.0 × 2.3026
+                  </div>
+                </div>
+
+                <div class="sliders-stack">
+                  <div class="slider-group">
+                    <div class="slider-header">
+                      <label for="rec-baseline" data-i18n="rec_baseline_lbl">Baseline (B)</label>
+                      <output for="rec-baseline" id="rec-baseline-out">68.0 bpm</output>
+                    </div>
+                    <input type="range" id="rec-baseline" min="50" max="100" step="0.5" value="68">
+                  </div>
+
+                  <div class="slider-group">
+                    <div class="slider-header">
+                      <label for="rec-amplitude" data-i18n="rec_amp_lbl">Peak Amplitude (A)</label>
+                      <output for="rec-amplitude" id="rec-amplitude-out">+22.0 bpm</output>
+                    </div>
+                    <input type="range" id="rec-amplitude" min="5" max="45" step="0.5" value="22">
+                  </div>
+
+                  <div class="slider-group">
+                    <div class="slider-header">
+                      <label for="rec-tau" data-i18n="rec_tau_lbl">Recovery Time Constant (τ)</label>
+                      <output for="rec-tau" id="rec-tau-out">8.0 s</output>
+                    </div>
+                    <input type="range" id="rec-tau" min="2" max="30" step="0.5" value="8">
+                  </div>
+                </div>
+
+                <div class="mini-stats">
+                  <div class="mini-stat">
+                    <span class="mini-stat-label" data-i18n="rec_stat_peak">Peak (B + A)</span>
+                    <strong class="mini-stat-value" id="rec-peak-out">90.0 bpm</strong>
+                  </div>
+                  <div class="mini-stat">
+                    <span class="mini-stat-label" data-i18n="rec_stat_target">90% Target (B + 0.1A)</span>
+                    <strong class="mini-stat-value" id="rec-target-out">70.2 bpm</strong>
+                  </div>
+                  <div class="mini-stat">
+                    <span class="mini-stat-label" data-i18n="rec_stat_t50">Half-life t₅₀ = τ·ln(2)</span>
+                    <strong class="mini-stat-value" id="rec-t50-out">5.55 s</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="../research/main.js"></script>
+</body>
+</html>
