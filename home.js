@@ -65,9 +65,18 @@ async function addActor(name, opts = {}) {
   scene.add(a.m);
   return a;
 }
+let qi = 0;
 for (const el of $$('.slot[data-model]')) {
   if (NOGL) { const im = new Image(); im.src = 'naiwa/img/' + el.dataset.model.replace('-side', '') + '.webp'; im.alt = ''; el.append(im); continue; }
-  addActor(el.dataset.model, { el, role: el.dataset.role, queue: el.hasAttribute('data-queue'), swim: el.hasAttribute('data-swim'), face: +(el.dataset.face || 0) });
+  addActor(el.dataset.model, { el, role: el.dataset.role, queue: el.hasAttribute('data-queue'), swim: el.hasAttribute('data-swim'), face: +(el.dataset.face || 0), qi: el.hasAttribute('data-queue') ? qi++ : 0 });
+}
+
+/* 标本标签 */
+for (const el of $$('.slot[data-model]')) {
+  const sp = window.SPECIES?.[el.dataset.model.replace('-side', '')]; if (!sp || el.dataset.label === 'none') continue;
+  const lb = document.createElement('span'); lb.className = 'label';
+  lb.innerHTML = el.dataset.role === 'hero' ? `图 1　<i>${sp.la}</i>　${sp.zh}，比心状态` : `<i>${sp.la}</i>${el.closest('.queue') ? '' : `<small>${sp.zh}</small>`}`;
+  (el.dataset.role === 'hero' ? $('.hero') : el).append(lb);
 }
 
 /* 开场的奶蛙，往下滑会变成右下角的跟班 */
@@ -114,6 +123,7 @@ document.addEventListener('pointerdown', (e) => {
   const now = performance.now();
   a.poke = now;
   if (a.queue || a.walk) a.hop = now;
+  if (navigator.vibrate) try { navigator.vibrate(8); } catch { /* 不支持 */ }
   if (a.role === 'hero' && heroP > 0.95) say(SAY[Math.floor(Math.random() * SAY.length)], a);
 }, true);
 
@@ -126,14 +136,19 @@ setInterval(() => {
 
 /* ---------------- 每一帧 ---------------- */
 let heroP = 0;
+const ghosts = $$('.ghost');
 const shadows = [];
 function frame(t) {
   requestAnimationFrame(frame);
   const y = scrollY; vel = lerp(vel, y - lastY, 0.5); lastY = y;
+  if (!reduce) {
+    document.documentElement.style.setProperty('--hp', clamp(y / H, 0, 1.2).toFixed(3));
+    for (const gh of ghosts) { const r = gh.parentElement.getBoundingClientRect(); gh.style.transform = `translate3d(0,${((r.top + r.height / 2 - H / 2) * -0.25).toFixed(1)}px,0)`; }
+  }
   shadows.length = 0;
   for (const a of actors) {
     const m = a.m; if (!m) continue;
-    let cx, bottom, hpx, extraY = 0;
+    let cx, bottom, hpx, extraY = 0, revealY = 1e6;
     if (a.walk) {
       const k = (t - a.t0) / a.dur;
       if (k > 1) { scene.remove(m); actors.splice(actors.indexOf(a), 1); continue; }
@@ -167,6 +182,12 @@ function frame(t) {
       const r = a.el.getBoundingClientRect();
       if (r.bottom < -300 || r.top > H + 300) { m.visible = false; continue; }
       cx = r.left + r.width / 2; bottom = r.bottom; hpx = fit(a, r);
+      if (a.queue) {
+        if (a.enter == null && r.top < H * 0.85) a.enter = t + a.qi * 260;
+        const ek = a.enter == null ? 0 : clamp((t - a.enter) / 1500, 0, 1);
+        if (!reduce && ek < 1) { cx -= (1 - (1 - Math.pow(1 - ek, 3))) * (cx + 120); extraY = Math.abs(Math.sin(ek * 18)) * hpx * 0.08 * (1 - ek); m.rotation.z = Math.sin(ek * 18) * 0.12 * (1 - ek); a.walking = ek < 1; }
+        else a.walking = false;
+      } else if (a.reveal == null && r.top < H * 0.9 && r.bottom > 0) a.reveal = t;
     }
     if (!a.walk && !a.swim && a.role !== 'hero' && (bottom < -300 || bottom - hpx > H + 300)) { m.visible = false; continue; }
     m.visible = true;
@@ -174,10 +195,14 @@ function frame(t) {
     const hk = (t - a.hop) / 650;
     if (hk >= 0 && hk < 1) extraY += Math.sin(hk * Math.PI) * hpx * 0.32;
     place(a, cx, bottom - extraY, hpx);
+    if (a.reveal != null && !reduce) {
+      const rk = clamp((t - a.reveal) / 1300, 0, 1), e = 1 - Math.pow(1 - rk, 2);
+      revealY = rk >= 1 ? 1e6 : (H - (bottom - extraY - hpx * 1.08 * e)) * DPR;
+    }
     shadows.push({ x: cx, y: bottom, w: a.screen.w, lift: extraY / hpx });
     // 看鼠标
     if (!a.walk) {
-      let ty = a.face + clamp((px - cx) / 600, -0.7, 0.7);
+      let ty = a.walking ? Math.PI / 2 : a.face + clamp((px - cx) / 600, -0.7, 0.7);
       if (a.swim) ty = a.swimDir > 0 ? Math.PI / 2 : -Math.PI / 2;
       if (hk >= 0 && hk < 1) ty += hk * Math.PI * 2;
       a.yaw = hk >= 0 && hk < 1 ? ty : lerp(a.yaw, ty, 0.08);
@@ -189,7 +214,8 @@ function frame(t) {
     const pk = (t - a.poke) / 1000, sq = pk >= 0 && pk < 1 ? Math.exp(-pk * 5) * Math.cos(pk * 22) * 0.22 : 0;
     const kk = m.userData.k; m.userData.inner.scale.set(kk * (1 + sq * 0.6 - br * 0.5), kk * (1 - sq + br), kk * (1 + sq * 0.6 - br * 0.5));
     const fl = pk >= 0 && pk < 1 ? Math.exp(-pk * 6) * 0.5 : 0;
-    for (const mt of m.userData.mats) mt.uniforms.uFlash.value = fl;
+    const ak = (t - a.poke) / 1000, alive = ak < 0 ? 0 : ak < 0.7 ? 1 : clamp(1 - (ak - 0.7) / 2.2, 0, 1);
+    for (const mt of m.userData.mats) { mt.uniforms.uFlash.value = fl * (1 - alive); mt.uniforms.uAlive.value = alive; mt.uniforms.uRevealY.value = revealY; }
   }
   drawBg(t);
   if (R) R.render(scene, cam);
@@ -339,3 +365,15 @@ relight();
 function loop2(t) { requestAnimationFrame(loop2); drawOrb(t); drawEcg(t); }
 requestAnimationFrame(frame); requestAnimationFrame(loop2);
 window.__ready = () => actors.filter((a) => !a.walk).every((a) => a.m);
+
+/* ---------------- 转场：线条加粗盖住屏幕，再跳过去 ---------------- */
+const wipe = document.createElement('div'); wipe.className = 'wipe'; document.body.append(wipe);
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[href]'); if (!a || reduce || e.metaKey || e.ctrlKey || e.shiftKey || a.target) return;
+  const u = new URL(a.href, location.href); if (u.origin !== location.origin || u.pathname === location.pathname) return;
+  e.preventDefault(); wipe.classList.add('on'); setTimeout(() => { location.href = a.href; }, 520);
+});
+addEventListener('pageshow', () => wipe.classList.remove('on'));
+/* 展位进入视口：分隔线刻出来、标题刻进去 */
+const io2 = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io2.unobserve(e.target); } }), { threshold: 0.25 });
+$$('.hall').forEach((s) => io2.observe(s));

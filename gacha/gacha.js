@@ -405,7 +405,7 @@
     $('#open-body').innerHTML = `<div class="frame${item.gold ? ' gold' : ''}">
       <div class="kind">${item.kind}${idx >= 0 ? ' · ' + num(idx) : ''}</div>
       ${pic ? `<div class="duo big"><img src="${pic}" alt=""></div>` : ''}
-      <h2 id="open-title">${esc(item.name)}</h2>${item.tag ? `<p class="tag">${esc(item.tag)}</p>` : ''}
+      <h2 id="open-title">${esc(item.name)}</h2>${item.id && item.id.startsWith('s-') && window.SPECIES?.[item.id.slice(2)] ? `<p class="la">${window.SPECIES[item.id.slice(2)].la}</p>` : ''}${item.tag ? `<p class="tag">${esc(item.tag)}</p>` : ''}
       ${item.kind === 'NOTE' ? `<p style="font-size:18px;margin:18px 0">${esc(item.lore)}</p>` : ''}
       ${stamp}<div class="acts">${acts.join('')}</div></div>`;
     $('#open').showModal();
@@ -445,7 +445,7 @@
 
   /* ---------- 3D 检视 ---------- */
   let viewer = null;
-  const SAY3 = ['别戳了。', '再戳要收费了。', '……', '你看够了没有。', '转慢一点，晕。', '好痒。', '我背面没有东西。'];
+  const SAY3 = ['你把我戳醒了。', '别戳了。', '再戳要收费了。', '……', '你看够了没有。', '转慢一点，晕。', '好痒。', '我背面没有东西。'];
   async function view3d(canvas, it, rec) {
     const me = {}; viewer = me;
     const E = await import('../lib/engrave.js');
@@ -490,7 +490,8 @@
       cam.lookAt(0, 0, 0);
       const pk = (t - poke) / 1000, sq = pk >= 0 && pk < 1 ? Math.exp(-pk * 5) * Math.cos(pk * 22) * 0.22 : 0, br = reduce ? 0 : Math.sin(t / 900) * 0.015;
       m.userData.inner.scale.set(k0 * (1 + sq * 0.6 - br * 0.5), k0 * (1 - sq + br), k0 * (1 + sq * 0.6 - br * 0.5));
-      for (const mt of m.userData.mats) mt.uniforms.uFlash.value = pk >= 0 && pk < 1 ? Math.exp(-pk * 6) * 0.5 : 0;
+      const alive = pk < 0 ? 0 : pk < 0.8 ? 1 : clamp(1 - (pk - 0.8) / 2.4, 0, 1);
+      for (const mt of m.userData.mats) { mt.uniforms.uFlash.value = pk >= 0 && pk < 1 ? Math.exp(-pk * 6) * 0.5 * (1 - alive) : 0; mt.uniforms.uAlive.value = alive; }
       R3.render(sc, cam);
     };
     requestAnimationFrame(loop);
@@ -501,7 +502,7 @@
     const owned = COLLECT.map((it, k) => k).filter((k) => has(COLLECT[k].id));
     const it = COLLECT[i], rec = st.got[it.id], pos = owned.indexOf(i), k = key(it);
     const when = new Date(rec.t), date = `${when.getFullYear()}.${String(when.getMonth() + 1).padStart(2, '0')}.${String(when.getDate()).padStart(2, '0')} ${when.toTimeString().slice(0, 5)}`;
-    const shiny = rec.n >= 3 && !it.gold, role = k && ROLE_BY_IMG[k];
+    const shiny = rec.n >= 3 && !it.gold, role = k && ROLE_BY_IMG[k], sp = k && window.SPECIES?.[k];
     const grow = it.gold ? '' : rec.n < 3 ? `再抽到 ${3 - rec.n} 次，会变成闪卡。` : rec.n < 5 ? `再抽到 ${5 - rec.n} 次，解锁“奶家的话”。` : '';
     const homeLine = role && rec.n >= 5 ? `<div class="sec"><h4>奶家的话</h4><p>${esc(role.home)}</p></div>` : '';
     const bonds = k && !it.gold ? bondsOf(k).map((o) => {
@@ -514,9 +515,10 @@
       <div class="stage3d"><div class="card3d${k ? ' has3d' : ''}" tabindex="0" aria-label="${k ? '拖动旋转' : '点一下翻面'}">
         <div class="face front"><span class="no">${num(i)}</span><span class="rar">${shiny ? '闪 ' : ''}${stars5(it.rar)}</span>
           <div class="duo"><img src="${picOf(it, true)}" alt="">${k ? '<canvas class="v3d" aria-label="可以拖动旋转的 3D 模型"></canvas>' : ''}</div>
-          <div class="cap-line"><b id="ins-title">${esc(it.name)}</b><span>${esc(it.tag || it.label)}</span></div><div class="glare"></div></div>
+          <div class="cap-line"><b id="ins-title">${esc(it.name)}</b><span>${k && window.SPECIES?.[k] ? `<i class="la">${window.SPECIES[k].la}</i>` : esc(it.tag || it.label)}</span></div><div class="glare"></div></div>
         <div class="face back"><h3>${num(i)} · ${it.kind}</h3>
           <dl><dt>名称</dt><dd>${esc(it.name)}</dd>${it.code ? `<dt>纯血代码</dt><dd>${it.code}</dd>` : ''}<dt>稀有度</dt><dd>${shiny ? '闪 ' : ''}${stars5(it.rar)}</dd>
+          ${sp ? `<dt>学名</dt><dd><i class="la">${sp.la}</i></dd><dt>栖息地</dt><dd>${esc(sp.home)}</dd><dt>习性</dt><dd>${esc(sp.habit)}</dd><dt>危险等级</dt><dd>${'▲'.repeat(sp.danger)}${'△'.repeat(4 - sp.danger)} ${DANGER[sp.danger]}</dd>` : ''}
           <dt>首次遇见</dt><dd>${date}${rec.ph ? `，${rec.ph}的光里` : ''}</dd><dt>抽到次数</dt><dd>${rec.n} 次</dd></dl>
           <p class="lore">${esc(it.lore || '')}</p>
           ${homeLine}
