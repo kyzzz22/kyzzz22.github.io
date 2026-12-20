@@ -24,13 +24,16 @@ setInterval(() => { if (PREVIEW[preview] == null) relight(); }, 60000);
 
 /* ---------------- 画布 ---------------- */
 const gl = $('#gl'), bg = $('#bg'), b2 = bg.getContext('2d');
-const R = new THREE.WebGLRenderer({ canvas: gl, alpha: true, antialias: true });
+let R = null;
+try { R = new THREE.WebGLRenderer({ canvas: gl, alpha: true, antialias: true }); } catch { R = null; }
+const NOGL = !R;
+if (NOGL) document.documentElement.classList.add('no-gl');
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
 cam.position.set(0, 0, 10);
 let W = 0, H = 0, DPR = 1, K = 1;
 function resize() {
   W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2);
-  R.setPixelRatio(DPR); R.setSize(W, H, false); U.uDPR.value = DPR;
+  if (R) { R.setPixelRatio(DPR); R.setSize(W, H, false); } U.uDPR.value = DPR;
   cam.aspect = W / H; cam.updateProjectionMatrix();
   K = 2 * 10 * Math.tan(15 * Math.PI / 180) / H; // 每个像素多少世界单位
   bg.width = W * DPR; bg.height = H * DPR; b2.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -63,6 +66,7 @@ async function addActor(name, opts = {}) {
   return a;
 }
 for (const el of $$('.slot[data-model]')) {
+  if (NOGL) { const im = new Image(); im.src = 'naiwa/img/' + el.dataset.model.replace('-side', '') + '.webp'; im.alt = ''; el.append(im); continue; }
   addActor(el.dataset.model, { el, role: el.dataset.role, queue: el.hasAttribute('data-queue'), swim: el.hasAttribute('data-swim'), face: +(el.dataset.face || 0) });
 }
 
@@ -75,6 +79,7 @@ let lastY = scrollY, vel = 0;
 const WALK = ['naiping', 'naicha', 'dounai', 'naifen', 'naiwa-side'];
 let lastWalk = -1e9;
 async function walker() {
+  if (NOGL) return;
   const now = performance.now();
   if (reduce || now - lastWalk < 6500) return;
   lastWalk = now;
@@ -187,7 +192,7 @@ function frame(t) {
     for (const mt of m.userData.mats) mt.uniforms.uFlash.value = fl;
   }
   drawBg(t);
-  R.render(scene, cam);
+  if (R) R.render(scene, cam);
 }
 
 /* ---------------- 背景：日月、星、光芒、影子 ---------------- */
@@ -205,7 +210,8 @@ function drawBg(t) {
     if (L.night) { g.fillStyle = rgb(L.bg); g.beginPath(); g.arc(sx + sr * 0.45, sy - sr * 0.2, sr * 0.9, 0, Math.PI * 2); g.fill(); }
   }
   // 开场奶蛙背后的光芒
-  const h = hero();
+  let h = hero();
+  if (NOGL) { const r = $('.hero-slot').getBoundingClientRect(); heroP = clamp(scrollY / (innerHeight * 0.75), 0, 1); h = { screen: { cx: r.left + r.width / 2, bottom: r.bottom, hpx: r.height } }; }
   if (h?.screen && heroP < 1) {
     const cx = h.screen.cx, cy = h.screen.bottom - h.screen.hpx * 0.55, r0 = h.screen.hpx * 0.42;
     const sunA = Math.atan2(sy - cy, sx - cx), rot = reduce ? 0 : t / 70000, fade = 1 - heroP;
