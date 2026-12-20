@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>奶蛙大学入学物种鉴定</title>
+<meta name="description" content="16 道题，查出你体内流着哪一位奶家人的血。">
+<meta name="theme-color" content="#1c47c8">
+<meta property="og:title" content="奶蛙大学入学物种鉴定">
+<meta property="og:description" content="16 道题，查出你体内流着哪一位奶家人的血。">
+<meta property="og:image" content="https://kyzzz22.github.io/naiwa/img/cover.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon.png">
+<link rel="preload" href="font/kuaile.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="milk" aria-hidden="true"><svg viewBox="0 0 1200 60" preserveAspectRatio="none"><path d="M0 34C150 4 300 4 450 28S750 58 900 34 1110 8 1200 34V60H0Z" fill="#fff"/></svg></div>
+
+<main>
+  <section id="home">
+    <div class="intro">
+      <h1 tabindex="-1">奶蛙大学<br>入学物种鉴定</h1>
+      <p>16 道题，查出你体内流着哪一位奶家人的血。</p>
+      <button class="btn big" id="start">开始鉴定</button>
+    </div>
+    <div class="fridge" id="fridge" role="group" aria-label="16 位奶家人，点开查看档案"></div>
+  </section>
+
+  <section id="quiz" hidden>
+    <div class="quizbar">
+      <button class="btn plain" id="back">上一题</button>
+      <span id="count" aria-live="polite"></span>
+    </div>
+    <div class="qcard">
+      <h2 id="qtext" tabindex="-1"></h2>
+      <div id="opts" role="group" aria-labelledby="qtext"></div>
+    </div>
+  </section>
+
+  <section id="result" hidden></section>
+</main>
+
+<footer>
+  <p>非官方粉丝二创，仅供娱乐，不作商业用途。角色素材来自网友流传的《奶家族谱》，权利归原权利人所有。</p>
+</footer>
+
+<dialog id="dlg" aria-labelledby="dlgt"><div id="dlgbody"></div></dialog>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
