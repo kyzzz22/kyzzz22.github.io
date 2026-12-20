@@ -19,7 +19,8 @@
     set(v) { try { localStorage.setItem('ky-gacha', JSON.stringify(v)); } catch { /* 无痕模式 */ } } };
   let st = store.get();
   $('#total').textContent = COLLECT.length;
-  const count = () => { $('#count').textContent = st.got.length; };
+  const count = () => { $('#count').textContent = st.got.length; document.querySelectorAll('.cnt').forEach((e) => { e.textContent = st.got.length; }); renderGrid($('#side-grid')); };
+  document.querySelectorAll('.tot').forEach((e) => { e.textContent = COLLECT.length; });
   count();
 
   // ---- 声音：很短的咔哒声 ----
@@ -135,15 +136,15 @@
     busy = false;
   }
 
-  function shelf() {
-    $('#grid').innerHTML = COLLECT.map((i) => {
+  function renderGrid(el) {
+    el.innerHTML = COLLECT.map((i) => {
       const got = st.got.includes(i.id), cls = ['slot', i.kind === '作品' ? 'work' : '', i.gold ? 'gold' : '', got ? '' : 'locked'].join(' ');
-      const inner = i.img && !i.orb ? `<img src="${i.img}" alt="">` : `<span style="font-size:12px;font-weight:700;line-height:1.2">${got ? i.name : '？'}</span>`;
+      const inner = i.img && !i.orb ? `<img src="${i.img}" alt=""${i.gold && got ? ' style="filter:sepia(1) saturate(4) hue-rotate(-12deg)"' : ''}>` : `<span style="font-size:12px;font-weight:700;line-height:1.2">${got ? i.name : '？'}</span>`;
       const label = got ? i.name : '还没抽到';
       return got && i.href ? `<a class="${cls}" href="${i.href}" aria-label="${label}">${inner}</a>` : `<span class="${cls}" role="img" aria-label="${label}">${inner}</span>`;
     }).join('');
-    $('#shelf').showModal();
   }
+  function shelf() { renderGrid($('#grid')); $('#shelf').showModal(); }
   $('.shelf-btn').onclick = shelf;
   document.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) e.target.closest('dialog').close(); });
   document.querySelectorAll('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
