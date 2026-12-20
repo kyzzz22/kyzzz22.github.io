@@ -96,8 +96,9 @@ function finish(r, shared) {
     ${shared ? '<p class="note">这是别人的鉴定结果，你的还没出来。</p>' : ''}
     <div class="carton">
       <div class="front"><p class="code">${r.code}</p><div class="pic">${pic(r.code, '', true)}</div><h1 tabindex="-1">${me.name}</h1><p class="tag">${me.tag}</p></div>
-      <div class="side"><p class="say">${me.text}</p>${facts}</div>
+      <div class="side"><p class="say">${me.text}</p><h2 class="sub">这几条，你中了几个</h2><ul class="signs">${me.signs.map((x) => `<li>${x}</li>`).join('')}</ul>${facts}</div>
     </div>
+    <p class="home">${me.home}</p>
     <div class="more">${mut}
       <div class="panel${mut ? '' : ' wide'}">${pic(me.to)}<div><h3>${me.tree ? '族谱宿命' : '反码宿命'}：${to.name}</h3><p>${me.fate}</p></div></div>
     </div>
@@ -136,13 +137,13 @@ function openFamily() {
 }
 function openRole(c, fromFamily) {
   const r = ROLES[c];
-  openDlg(`${fromFamily ? '<button class="btn" data-lead id="tofam">返回图鉴</button>' : ''}${pic(c, 'hero')}<p class="code">${c}</p><h2 id="dlgt">${r.name}</h2><p class="tag">${r.tag}</p><p>${r.text}</p>`);
+  openDlg(`${fromFamily ? '<button class="btn" data-lead id="tofam">返回图鉴</button>' : ''}${pic(c, 'hero')}<p class="code">${c}</p><h2 id="dlgt">${r.name}</h2><p class="tag">${r.tag}</p><p>${r.text}</p><p class="rhome">${r.home}</p>`);
   if (fromFamily) $('#tofam').onclick = openFamily;
 }
 
 const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 async function drawShare(r) {
-  const me = ROLES[r.code], W = 1080, H = 1740;
+  const me = ROLES[r.code], W = 1080, H = 1920;
   const [im, qr] = await Promise.all([load(`img/${me.img}.webp`), load('img/qr.png'), document.fonts.load('80px Kuaile', me.name + me.tag)]);
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const g = cv.getContext('2d');
@@ -159,7 +160,7 @@ async function drawShare(r) {
   g.drawImage(im, (W - iw) / 2, 240 + (430 - ih) / 2, iw, ih);
   t(me.name, W / 2, 798, 120, deep, { a: 'center' });
   t(me.tag, W / 2, 862, 42, deep, { a: 'center' });
-  g.fillStyle = '#fff'; g.fillRect(80, 900, 920, 550);
+  g.fillStyle = '#fff'; g.fillRect(80, 900, 920, 730);
   r.bars.forEach(([n, v], i) => {
     const y = 965 + i * 62;
     t(n, 130, y, 34, deep, { b: 1, w: 600 });
@@ -168,18 +169,22 @@ async function drawShare(r) {
     t(v + '%', 950, y, 34, deep, { a: 'right', b: 1, w: 700 });
   });
   g.fillStyle = deep; g.fillRect(130, 1182, 820, 8);
-  g.font = `400 33px ${body}`;
-  let line = '', y = 1244;
   const bad = '，。；：、！？”』】';
-  for (const ch of me.text) {
-    if (g.measureText(line + ch).width > 820 && !bad.includes(ch)) { t(line, 130, y, 33, deep, { b: 1 }); line = ch; y += 52; } else line += ch;
-  }
-  t(line, 130, y, 33, deep, { b: 1 });
-  g.drawImage(qr, 80, 1484, 200, 200);
-  t('扫码测测', 316, 1552, 56, '#ffd84a');
-  t('你是哪一位奶家人', 316, 1622, 56, '#ffd84a');
-  t(SITE.slice(8), 318, 1674, 28, '#fff', { b: 1 });
-  t('角色模型：sheepbooy，CC BY-NC 4.0', W - 80, 1722, 20, '#c9d6f5', { a: 'right', b: 1 });
+  const para = (text, y, w) => {
+    g.font = `${w} 33px ${body}`;
+    let line = '';
+    for (const ch of text) {
+      if (g.measureText(line + ch).width > 820 && !bad.includes(ch)) { t(line, 130, y, 33, deep, { b: 1, w }); line = ch; y += 50; } else line += ch;
+    }
+    t(line, 130, y, 33, deep, { b: 1, w });
+    return y;
+  };
+  para(me.home, para(me.text, 1244, 400) + 72, 700);
+  g.drawImage(qr, 80, 1664, 200, 200);
+  t('扫码测测', 316, 1732, 56, '#ffd84a');
+  t('你是哪一位奶家人', 316, 1802, 56, '#ffd84a');
+  t(SITE.slice(8), 318, 1854, 28, '#fff', { b: 1 });
+  t('角色模型：sheepbooy，CC BY-NC 4.0', W - 80, 1902, 20, '#c9d6f5', { a: 'right', b: 1 });
   return cv;
 }
 async function shareImage(r) {

@@ -80,6 +80,11 @@ dialog .shelf img{max-height:86px}
 .panel h3{font-family:var(--body);font-weight:700;font-size:19px;line-height:1.45;margin-bottom:6px}
 .panel.wide{grid-column:1/-1}
 .panel.pure{grid-template-columns:1fr}
+.side .sub{font-size:24px;border:0;padding:0}
+.signs{margin:8px 0 26px;padding:0;list-style:none}
+.signs li{border-left:6px solid var(--butter);padding:3px 0 3px 12px;margin-top:8px;line-height:1.55}
+.home{background:var(--butter);border-radius:8px;margin-top:24px;padding:26px 28px;text-align:center;font-weight:700;font-size:21px;line-height:1.65;text-wrap:balance}
+.rhome{margin-top:12px;font-weight:700}
 .dna{background:var(--deep);color:#fff;text-align:center;padding:20px 24px;margin-top:24px;border-radius:8px;font-size:18px}
 .acts{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;margin-top:28px}
 .note{color:#fff;text-align:center;margin-bottom:20px;font-size:18px}
@@ -128,6 +133,8 @@ footer a{color:inherit}
   .side h2{font-size:28px;border-bottom-width:8px}
   .more{grid-template-columns:1fr;gap:12px;margin-top:12px}
   .panel{grid-template-columns:84px 1fr;padding:18px 16px;gap:14px}.panel img{max-width:84px;max-height:104px}
+  .side .sub{font-size:23px;border:0;padding:0}
+  .home{margin-top:12px;padding:20px 18px;font-size:19px}
   .dna{margin-top:12px;padding:16px;font-size:16px}
   .note{font-size:16px;margin-bottom:12px}
   #result .acts{gap:10px;margin-top:16px}
