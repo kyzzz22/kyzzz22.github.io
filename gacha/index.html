@@ -4,50 +4,37 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>命运扭蛋机 · ky</title>
-<meta name="theme-color" content="#1c47c8">
+<meta name="theme-color" content="#0a24ff">
 <link rel="icon" href="../naiwa/img/icon.png">
-<link rel="preload" href="kuaile.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="gacha.css?v=3">
+<link rel="preload" href="bsd-300.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="gacha.css?v=5">
 </head>
 <body>
+<canvas id="scene" aria-hidden="true"></canvas>
+
 <header class="top">
-  <span class="me">ky</span>
-  <button class="mute" type="button" aria-pressed="false">声音：开</button>
+  <span class="me">KY</span>
+  <button class="clock" type="button" aria-label="预览一天中别的时间"><span id="clock-time">--:--</span><span id="clock-phase"></span></button>
+  <button class="mute" type="button" aria-pressed="false">声音 开</button>
 </header>
 
-<main class="stage">
-  <div class="machine">
-    <div class="dome"><canvas id="balls" aria-hidden="true"></canvas></div>
-    <div class="neck"></div>
-    <div class="body">
-      <p class="label">amor fati<br><span>命运扭蛋</span></p>
-      <div class="coin" aria-hidden="true"></div>
-      <button class="knob" type="button" aria-label="拧一下，抽一颗扭蛋"><span class="bar"></span></button>
-      <div class="chute" aria-hidden="true"></div>
-      <div class="tray"></div>
-    </div>
-    <div class="feet" aria-hidden="true"></div>
-  </div>
-  <p class="hint" aria-live="polite">拧一下把手</p>
-</main>
+<h1 class="title"><span class="en">AMOR FATI</span><span class="zh">命运扭蛋机</span></h1>
 
-<aside class="side" aria-labelledby="side-title">
-  <h2 id="side-title">收藏格 <small><b class="cnt">0</b>/<span class="tot">0</span></small></h2>
-  <div class="grid" id="side-grid"></div>
+<button class="knob-hit" type="button" aria-label="拧一下，抽一颗扭蛋"></button>
+<div class="tray"></div>
+<p class="hint" aria-live="polite">拧一下把手</p>
+
+<aside class="archive" aria-labelledby="arc-title">
+  <header><h2 id="arc-title"><span class="en">ARCHIVE</span>收藏馆</h2><span class="arc-count"><b class="cnt">0</b> / <span class="tot">0</span></span></header>
+  <div class="drawers" id="drawers"></div>
   <p class="direct">不想抽？<a href="../naiwa/">奶蛙鉴定</a> · <a href="../vad/">情绪词宇宙</a> · <a href="../research/">研究</a> · <a href="https://github.com/kyzzz22">GitHub</a></p>
 </aside>
+<button class="arc-btn" type="button">收藏馆 <b class="cnt">0</b>/<span class="tot">0</span></button>
 
-<nav class="bottom">
-  <button class="shelf-btn" type="button">收藏 <b id="count">0</b>/<span id="total">0</span></button>
-</nav>
+<dialog id="open" aria-labelledby="open-title"><div id="open-body"></div></dialog>
+<dialog id="inspect" aria-labelledby="ins-title"><div id="ins-body"></div></dialog>
 
-<dialog id="open" aria-labelledby="open-title"><div class="card" id="open-body"></div></dialog>
-<dialog id="shelf" aria-labelledby="shelf-title">
-  <h2 id="shelf-title">收藏格</h2>
-  <div class="grid" id="grid"></div>
-  <p class="direct">不想抽？<a href="../naiwa/">奶蛙鉴定</a> · <a href="../vad/">情绪词宇宙</a> · <a href="../research/">研究</a> · <a href="https://github.com/kyzzz22">GitHub</a></p>
-  <button class="btn ghost" type="button" data-close>关上</button>
-</dialog>
-<script src="gacha.js?v=3"></script>
+<script src="../naiwa/data.js?v=4"></script>
+<script src="gacha.js?v=5"></script>
 </body>
 </html>
