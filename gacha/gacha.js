@@ -2,6 +2,10 @@
   'use strict';
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => [...document.querySelectorAll(s)];
+  const QS = new URLSearchParams(location.search), EMBED = QS.has('embed');
+  if (EMBED) document.documentElement.classList.add('embed');
+  let forced = QS.has('t') ? +QS.get('t') : null;
+  addEventListener('message', (e) => { if (e.data && 'hour' in e.data) { forced = e.data.hour; renderAll(); } });
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const IMG = '../naiwa/img/';
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -56,7 +60,7 @@
   const PREVIEW = [null, 6.2, 12, 17.7, 22.5];
   let preview = 0;
   const hourNow = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
-  const hour = () => (PREVIEW[preview] ?? hourNow());
+  const hour = () => (forced ?? PREVIEW[preview] ?? hourNow());
   let light;
   function computeLight(h) {
     const i = KEYS.findIndex((k) => k[0] > h), a = KEYS[i - 1], b = KEYS[i], t = (h - a[0]) / (b[0] - a[0]);
@@ -76,10 +80,10 @@
     W = innerWidth; H = innerHeight; DPR = Math.min(devicePixelRatio || 1, 2);
     cv.width = layer.width = Math.round(W * DPR); cv.height = layer.height = Math.round(H * DPR);
     g.setTransform(DPR, 0, 0, DPR, 0, 0);
-    const wide = W >= 960, stageW = wide ? W - 420 : W, cx = stageW / 2;
+    const wide = !EMBED && W >= 960, stageW = wide ? W - 420 : W, cx = stageW / 2;
     const tsize = clamp(stageW * 0.17, 54, 132);
-    const titleTop = wide ? 52 : 56, top = titleTop + tsize * 0.86 + 30;
-    const bottomUI = wide ? 70 : 118;
+    const titleTop = wide ? 52 : 56, top = EMBED ? H * 0.05 : titleTop + tsize * 0.86 + 30;
+    const bottomUI = EMBED ? H * 0.04 : wide ? 70 : 118;
     const R = Math.min(stageW * 0.31, (H - top - bottomUI) / 3.78);
     const domeCy = top + R, neckTop = domeCy + R * 0.93, neckH = R * 0.16, neckW = R * 0.92;
     const bodyTop = neckTop + neckH, bodyW = R * 1.74, bodyH = R * 1.42, bodyL = cx - bodyW / 2;
@@ -420,6 +424,7 @@
     $$('.cnt').forEach((e) => { e.textContent = n; });
     $$('.tot').forEach((e) => { e.textContent = COLLECT.length; });
     $('#drawers').innerHTML = drawersHTML();
+    const bc = $('.bond-count'); if (bc) bc.textContent = `羁绊 ${bondCount()} / ${BONDS.length}`;
   }
   function openSheet() {
     $('#ins-body').innerHTML = `<div class="frame sheet" style="text-align:left"><h2><span class="en">ARCHIVE</span>收藏馆</h2>
@@ -430,23 +435,98 @@
   }
   $('.arc-btn').onclick = openSheet;
 
+  /* ---------- 羁绊：两个都收齐，背面就会写出它们的故事 ---------- */
+  const BONDS = [['naigou', 'naishi'], ['naishu', 'naifen'], ['naiji', 'naidan'], ['xiaonaiwa', 'naiping'], ['naimao', 'naigou'], ['naiyu', 'naiji'],
+    ['naitu', 'naiwa'], ['naidou', 'naishu'], ['dounai', 'naishi'], ['sigma', 'naidan'], ['naicha', 'naifen']];
+  const key = (it) => it.id && it.id.startsWith('s-') ? it.id.slice(2) : it.gold ? 'naiwa' : null;
+  const byKey = (k) => COLLECT.find((c) => c.id === 's-' + k);
+  const bondsOf = (k) => BONDS.filter((p) => p.includes(k)).map((p) => (p[0] === k ? p[1] : p[0]));
+  const bondCount = () => BONDS.filter(([x, y]) => has('s-' + x) && has('s-' + y)).length;
+
+  /* ---------- 3D 检视 ---------- */
+  let viewer = null;
+  const SAY3 = ['别戳了。', '再戳要收费了。', '……', '你看够了没有。', '转慢一点，晕。', '好痒。', '我背面没有东西。'];
+  async function view3d(canvas, it, rec) {
+    const me = {}; viewer = me;
+    const E = await import('../lib/engrave.js');
+    if (viewer !== me) return;
+    const { THREE } = E;
+    E.applyLight(E.computeLight(hour()));
+    const r = canvas.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2);
+    const R3 = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+    R3.setPixelRatio(dpr); R3.setSize(r.width, r.height, false); E.U.uDPR.value = dpr;
+    const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, r.width / r.height, 0.1, 50);
+    let m;
+    try { m = await E.loadCharacter(key(it), '../m/'); } catch { R3.dispose(); return; }
+    if (viewer !== me) { R3.dispose(); R3.forceContextLoss(); return; }
+    canvas.parentElement.classList.add('live');
+    const shiny = rec.n >= 3 || it.gold;
+    for (const mt of m.userData.mats) {
+      if (it.gold) { mt.uniforms.uInk = { value: new THREE.Color(0xffd36b) }; mt.uniforms.uWarm = { value: new THREE.Color(0xffb347) }; }
+      mt.uniforms.uShine.value = shiny ? 1 : 0;
+    }
+    m.position.y = -0.5; sc.add(m);
+    let yaw = -0.5, pitch = 0.05, vy = 0, zoom = 3.2, idle = 0, poke = -1e9;
+    const ptrs = new Map(); let pinch0 = 0, moved = 0;
+    canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; if (ptrs.size === 2) { const [p, q] = [...ptrs.values()]; pinch0 = Math.hypot(p[0] - q[0], p[1] - q[1]); } });
+    canvas.addEventListener('pointermove', (e) => {
+      const o = ptrs.get(e.pointerId); if (!o) return;
+      const dx = e.clientX - o[0], dy = e.clientY - o[1]; ptrs.set(e.pointerId, [e.clientX, e.clientY]); moved += Math.abs(dx) + Math.abs(dy);
+      if (ptrs.size === 2) { const [p, q] = [...ptrs.values()], d = Math.hypot(p[0] - q[0], p[1] - q[1]); zoom = clamp(zoom * pinch0 / d, 1.6, 5); pinch0 = d; return; }
+      vy = dx * 0.012; yaw += vy; pitch = clamp(pitch + dy * 0.006, -0.5, 0.6); idle = 0;
+    });
+    const up = (e) => {
+      ptrs.delete(e.pointerId);
+      if (moved < 6 && ptrs.size === 0) { poke = performance.now(); click(300 + Math.random() * 400, 0.06, 0.12); $('.ins-hint').textContent = SAY3[Math.floor(Math.random() * SAY3.length)]; }
+    };
+    canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', (e) => ptrs.delete(e.pointerId));
+    canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoom = clamp(zoom * (1 + e.deltaY * 0.001), 1.6, 5); }, { passive: false });
+    const k0 = m.userData.k;
+    const loop = (t) => {
+      if (viewer !== me || !canvas.isConnected) { R3.dispose(); R3.forceContextLoss(); return; }
+      requestAnimationFrame(loop);
+      if (!ptrs.size) { vy *= 0.94; yaw += vy; idle++; if (idle > 90 && !reduce) yaw += 0.004; }
+      cam.position.set(Math.sin(yaw) * Math.cos(pitch) * zoom, Math.sin(pitch) * zoom, Math.cos(yaw) * Math.cos(pitch) * zoom);
+      cam.lookAt(0, 0, 0);
+      const pk = (t - poke) / 1000, sq = pk >= 0 && pk < 1 ? Math.exp(-pk * 5) * Math.cos(pk * 22) * 0.22 : 0, br = reduce ? 0 : Math.sin(t / 900) * 0.015;
+      m.userData.inner.scale.set(k0 * (1 + sq * 0.6 - br * 0.5), k0 * (1 - sq + br), k0 * (1 + sq * 0.6 - br * 0.5));
+      for (const mt of m.userData.mats) mt.uniforms.uFlash.value = pk >= 0 && pk < 1 ? Math.exp(-pk * 6) * 0.5 : 0;
+      R3.render(sc, cam);
+    };
+    requestAnimationFrame(loop);
+  }
+
   function inspect(i) {
+    viewer = null;
     const owned = COLLECT.map((it, k) => k).filter((k) => has(COLLECT[k].id));
-    const it = COLLECT[i], rec = st.got[it.id], pos = owned.indexOf(i);
+    const it = COLLECT[i], rec = st.got[it.id], pos = owned.indexOf(i), k = key(it);
     const when = new Date(rec.t), date = `${when.getFullYear()}.${String(when.getMonth() + 1).padStart(2, '0')}.${String(when.getDate()).padStart(2, '0')} ${when.toTimeString().slice(0, 5)}`;
-    $('#ins-body').innerHTML = `<div class="frame inspect${it.gold ? ' gold' : ''}">
-      <div class="stage3d"><div class="card3d" tabindex="0" aria-label="点一下翻面">
-        <div class="face front"><span class="no">${num(i)}</span><span class="rar">${stars5(it.rar)}</span>
-          <div class="duo"><img src="${picOf(it, true)}" alt=""></div>
+    const shiny = rec.n >= 3 && !it.gold, role = k && ROLE_BY_IMG[k];
+    const grow = it.gold ? '' : rec.n < 3 ? `再抽到 ${3 - rec.n} 次，会变成闪卡。` : rec.n < 5 ? `再抽到 ${5 - rec.n} 次，解锁“奶家的话”。` : '';
+    const homeLine = role && rec.n >= 5 ? `<div class="sec"><h4>奶家的话</h4><p>${esc(role.home)}</p></div>` : '';
+    const bonds = k && !it.gold ? bondsOf(k).map((o) => {
+      const other = byKey(o), got = has('s-' + o);
+      if (!got) return `<li class="dim">？？？ <small>还没遇见</small></li>`;
+      const story = (ROLE_BY_IMG[k].fate || '').includes(other.name) ? ROLE_BY_IMG[k].fate : (ROLE_BY_IMG[o]?.fate || '');
+      return `<li><b>${esc(other.name)}</b><span>${esc(story)}</span></li>`;
+    }).join('') : '';
+    $('#ins-body').innerHTML = `<div class="frame inspect${it.gold ? ' gold' : ''}${shiny ? ' shiny' : ''}">
+      <div class="stage3d"><div class="card3d${k ? ' has3d' : ''}" tabindex="0" aria-label="${k ? '拖动旋转' : '点一下翻面'}">
+        <div class="face front"><span class="no">${num(i)}</span><span class="rar">${shiny ? '闪 ' : ''}${stars5(it.rar)}</span>
+          <div class="duo"><img src="${picOf(it, true)}" alt="">${k ? '<canvas class="v3d" aria-label="可以拖动旋转的 3D 模型"></canvas>' : ''}</div>
           <div class="cap-line"><b id="ins-title">${esc(it.name)}</b><span>${esc(it.tag || it.label)}</span></div><div class="glare"></div></div>
         <div class="face back"><h3>${num(i)} · ${it.kind}</h3>
-          <dl><dt>名称</dt><dd>${esc(it.name)}</dd>${it.code ? `<dt>纯血代码</dt><dd>${it.code}</dd>` : ''}<dt>稀有度</dt><dd>${stars5(it.rar)}</dd>
+          <dl><dt>名称</dt><dd>${esc(it.name)}</dd>${it.code ? `<dt>纯血代码</dt><dd>${it.code}</dd>` : ''}<dt>稀有度</dt><dd>${shiny ? '闪 ' : ''}${stars5(it.rar)}</dd>
           <dt>首次遇见</dt><dd>${date}${rec.ph ? `，${rec.ph}的光里` : ''}</dd><dt>抽到次数</dt><dd>${rec.n} 次</dd></dl>
-          <p class="lore">${esc(it.lore || '')}</p><div class="glare"></div></div>
+          <p class="lore">${esc(it.lore || '')}</p>
+          ${homeLine}
+          ${bonds ? `<div class="sec"><h4>羁绊</h4><ul class="bonds">${bonds}</ul></div>` : ''}
+          ${grow ? `<p class="grow">${grow}</p>` : ''}</div>
       </div></div>
-      <p class="ins-hint">拖动看反光，点一下翻到背面</p>
+      <p class="ins-hint">${k ? '拖动转一圈，滚轮或双指缩放，点一下戳它' : '拖动看反光，点一下翻到背面'}</p>
       <div class="ins-nav">
         <button class="btn" data-inspect="${owned[(pos - 1 + owned.length) % owned.length]}" aria-label="上一件">‹</button>
+        <button class="btn" data-flip>翻面</button>
         ${it.href ? `<a class="btn solid" href="${it.href}">${it.go}</a>` : `<button class="btn" data-sheet>收藏馆</button>`}
         <button class="btn" data-close>关上</button>
         <button class="btn" data-inspect="${owned[(pos + 1) % owned.length]}" aria-label="下一件">›</button>
@@ -454,19 +534,21 @@
     if ($('#open').open) $('#open').close();
     if (!$('#inspect').open) $('#inspect').showModal();
     const card = $('.card3d'); let flipped = false, down = null;
+    const rest = () => { card.style.transition = ''; card.style.transform = flipped ? 'rotateY(180deg)' : ''; };
+    const flip = () => { flipped = !flipped; rest(); click(700, 0.04, 0.08); };
+    $('[data-flip]').onclick = flip;
+    card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+    if (k) { requestAnimationFrame(() => view3d($('.v3d'), it, rec)); return; }
     const tilt = (e) => {
       const r = card.getBoundingClientRect(), px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
       card.style.transition = 'transform .08s';
       card.style.transform = `rotateY(${(flipped ? 180 : 0) + (px - 0.5) * 24}deg) rotateX(${(0.5 - py) * 20}deg)`;
       card.querySelectorAll('.glare').forEach((gl) => { gl.style.setProperty('--gx', (flipped ? 1 - px : px) * 100 + '%'); gl.style.setProperty('--gy', py * 100 + '%'); });
     };
-    const rest = () => { card.style.transition = ''; card.style.transform = flipped ? 'rotateY(180deg)' : ''; };
     card.addEventListener('pointermove', tilt);
     card.addEventListener('pointerleave', rest);
     card.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; card.setPointerCapture(e.pointerId); });
-    const flip = () => { flipped = !flipped; rest(); click(700, 0.04, 0.08); };
     card.addEventListener('pointerup', (e) => { if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 8) flip(); down = null; if (e.pointerType !== 'mouse') rest(); });
-    card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
   }
 
   document.addEventListener('click', (e) => {
@@ -474,12 +556,13 @@
     if (e.target.closest('[data-sheet]')) { openSheet(); return; }
     const cl = e.target.closest('[data-close]'); if (cl) cl.closest('dialog').close();
   });
-  $$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
+  $$('dialog').forEach((d) => { d.addEventListener('click', (e) => { if (e.target === d) d.close(); }); d.addEventListener('close', () => { viewer = null; }); });
 
   /* ======================= 时钟 ======================= */
   $('.clock').onclick = () => { preview = (preview + 1) % PREVIEW.length; renderAll(); click(400, 0.05); };
   setInterval(() => { if (PREVIEW[preview] == null) renderAll(); }, 60000);
 
+  if (EMBED && !reduce) setInterval(() => { shake(2.5); angle += 30; }, 2600);
   let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(layout, 150); });
   const start = () => { layout(); count(); requestAnimationFrame(frame); };
   if (document.fonts && document.fonts.load) Promise.race([document.fonts.load('300 40px BSD'), new Promise((r) => setTimeout(r, 1200))]).then(start); else start();

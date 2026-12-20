@@ -3,46 +3,111 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ky 的桌面</title>
-<meta name="description" content="ky 做的一些能玩的小东西。">
-<meta name="theme-color" content="#1f5a44">
+<title>ky 的奶蛙宇宙</title>
+<meta name="description" content="ky 做着玩的一些东西：命运扭蛋机、奶蛙大学入学物种鉴定、情绪词宇宙。">
+<meta name="theme-color" content="#0a24ff">
 <link rel="icon" href="naiwa/img/icon.png">
-<link rel="preload" href="desk/kuaile.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="desk/desk.css?v=2">
+<link rel="preload" href="gacha/bsd-300.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="lib/three.js">
+<link rel="stylesheet" href="home.css?v=1">
 </head>
 <body>
-<main id="desk" aria-label="ky 的桌面">
-  <div class="ruler top" aria-hidden="true"></div>
-  <div class="ruler left" aria-hidden="true"></div>
+<canvas id="bg" aria-hidden="true"></canvas>
+<canvas id="gl" aria-hidden="true"></canvas>
 
-  <header class="tape">
-    <h1>ky 的桌面</h1>
-    <p>做点能玩的东西 · <a href="https://github.com/kyzzz22">GitHub</a></p>
-  </header>
+<header class="top">
+  <a class="me" href="./">KY</a>
+  <button class="clock" type="button" aria-label="预览一天中别的时间"><span id="clock-time">--:--</span><span id="clock-phase"></span></button>
+</header>
 
-  <a class="thing figure" href="naiwa/" data-id="naiwa" style="--w:210px">
-    <img src="desk/naiwa.webp" alt="" draggable="false">
-    <span class="tag">奶蛙大学入学物种鉴定</span>
-  </a>
+<main>
+  <section class="hero" id="hero">
+    <div class="slot hero-slot" data-model="naiwa" data-role="hero"></div>
+    <h1><span class="zh">ky 的奶蛙宇宙</span><span class="en">NAIWA VERSE</span></h1>
+    <p class="lede">这里放一些我做着玩的东西。往下滑，它们都住在下面。</p>
+    <p class="cue" aria-hidden="true">往下滑</p>
+  </section>
 
-  <a class="thing orb" href="vad/" data-id="vad" style="--w:240px">
-    <canvas width="340" height="340" aria-hidden="true"></canvas>
-    <span class="tag">VAD 情绪词宇宙</span>
-  </a>
+  <section class="hall" id="gacha">
+    <div class="art">
+      <a class="vitrine" href="gacha/" aria-label="去命运扭蛋机"><span class="glass" data-src="gacha/?embed=1"></span></a>
+      <div class="slot side" data-model="naiji" data-face="-0.6"></div>
+    </div>
+    <div class="text">
+      <p class="no">No.1</p>
+      <h2><span class="en">AMOR FATI</span>命运扭蛋机</h2>
+      <p>拧一下把手，掉出来什么都是命。里面有二十件收藏，看你今天能遇见几件。</p>
+      <a class="btn" href="gacha/">去拧一下</a>
+    </div>
+  </section>
 
-  <a class="thing card" href="research/" data-id="research" style="--w:270px">
-    <span class="card-title">白天的我</span>
-    <span class="card-body">在研究身体信号到底能不能读出情绪。研究写在这里。</span>
-  </a>
+  <section class="hall flip" id="naiwa">
+    <div class="art">
+      <div class="queue">
+        <div class="slot q" data-model="naigou" data-queue></div>
+        <div class="slot q" data-model="naishu" data-queue></div>
+        <div class="slot q" data-model="xiaonaiwa" data-queue></div>
+        <div class="slot q" data-model="naitu" data-queue></div>
+        <div class="slot q" data-model="naimao" data-queue></div>
+      </div>
+      <p class="caption">排队等鉴定的奶家人。点一下，它会跳。</p>
+    </div>
+    <div class="text">
+      <p class="no">No.2</p>
+      <h2><span class="en">SPECIES TEST</span>奶蛙大学入学物种鉴定</h2>
+      <p>16 道日常小题，测出你体内流着哪位奶家人的血。测完有一张鉴定书，可以发给朋友。</p>
+      <a class="btn" href="naiwa/">开始鉴定</a>
+    </div>
+  </section>
 
-  <button class="thing note" type="button" data-id="soon" style="--w:180px">
-    <span class="note-front">施工中<br><small>下一个玩具</small></span>
-    <span class="note-back" aria-live="polite"></span>
-  </button>
+  <section class="hall" id="vad">
+    <div class="art">
+      <canvas class="orb" aria-label="可以拖动旋转的情绪词球"></canvas>
+      <div class="slot fish" data-model="naiyu" data-swim></div>
+      <p class="caption">拖动可以转。词的位置是示意，不是真实数据。</p>
+    </div>
+    <div class="text">
+      <p class="no">No.3</p>
+      <h2><span class="en">VAD</span>情绪词宇宙</h2>
+      <p>每个情绪词都有三个坐标：愉不愉快、激不激动、能不能掌控。转一转，看看“平静”和“焦虑”隔得有多远。</p>
+      <a class="btn" href="vad/">进去转转</a>
+    </div>
+  </section>
 
-  <p class="hint">拖动、扔出去，点一下打开</p>
-  <button class="tidy" type="button">收拾桌面</button>
+  <section class="hall flip" id="day">
+    <div class="art">
+      <canvas class="ecg" aria-label="一条假装的心跳线"></canvas>
+      <div class="slot side" data-model="sigma" data-face="0.5"></div>
+      <p class="caption"><span id="bpm">72</span> 次每分钟。鼠标放上来，它会紧张。</p>
+    </div>
+    <div class="text">
+      <p class="no">No.4</p>
+      <h2><span class="en">DAYTIME</span>白天的我</h2>
+      <p>白天在读研，研究心跳、出汗、脑电这些身体信号，到底能不能读出一个人的情绪。</p>
+      <a class="btn" href="research/">看研究</a>
+    </div>
+  </section>
+
+  <section class="hall" id="soon">
+    <div class="art plinths">
+      <div class="plinth"><div class="slot" data-model="naishi"></div><span>暂住</span></div>
+      <div class="plinth"><div class="slot" data-model="naidan"></div><span>暂住</span></div>
+      <div class="plinth empty"><div class="slot"></div><span>空位</span></div>
+    </div>
+    <div class="text">
+      <p class="no">No.5</p>
+      <h2><span class="en">VACANT</span>空展位</h2>
+      <p>下一个玩具还没想好。奶屎和奶蛋先替我占着位置。</p>
+    </div>
+  </section>
 </main>
-<script src="desk/desk.js?v=2"></script>
+
+<footer>
+  <p>3D 模型来自 <a href="https://github.com/sheepbooy/naiwa-models">sheepbooy/naiwa-models</a>（CC BY-NC 4.0），版画风是本站重新渲染的。奶蛙和奶家人的形象归原作者。</p>
+  <p><a href="https://github.com/kyzzz22">GitHub</a></p>
+</footer>
+
+<div class="bubble" role="status" aria-live="polite" hidden></div>
+<script type="module" src="home.js?v=1"></script>
 </body>
 </html>
