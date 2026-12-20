@@ -37,6 +37,12 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;-webk
 .shelf button:hover img{transform:scale(1.06,.94)}
 .shelf button:active img{transform:scale(1.2,.72)}
 
+#last{margin-left:12px}
+.famt{text-align:center;margin-bottom:12px}
+dialog .fridge{padding:4px 10px 12px;border-width:4px}
+dialog .shelf button{height:98px;padding-top:8px;min-width:0}
+dialog .shelf img{max-height:86px}
+
 /* 答题：题目在上，选项靠近拇指，角色站在选项上 */
 #quiz{max-width:600px;margin:0 auto;min-height:calc(100vh - 80px);min-height:calc(100svh - 80px);display:flex;flex-direction:column}
 .quizbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
@@ -105,6 +111,10 @@ footer a{color:inherit}
   .shelf button{height:auto;min-height:0;padding:8px 2px 0;position:relative}
   .shelf img{position:absolute;left:6%;bottom:0;width:88%;height:calc(100% - 8px);max-width:none;max-height:none;object-fit:contain;object-position:50% 100%}
   .intro .btn{order:2;width:100%;margin-top:14px;padding:15px 20px 12px}
+
+  #home #last{order:3;margin:8px 0 0;font-size:19px;padding:11px 16px 8px}
+  dialog .fridge{display:block;min-height:0;max-height:none}
+  dialog .shelf button{height:min(13.5vh,94px)}
 
   #quiz{min-height:calc(100vh - 32px);min-height:calc(100svh - 32px);padding-bottom:env(safe-area-inset-bottom)}
 

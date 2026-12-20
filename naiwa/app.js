@@ -33,6 +33,11 @@ function score(answers) {
 const SITE = 'https://kyzzz22.github.io/naiwa/';
 const WECHAT = /MicroMessenger/i.test(navigator.userAgent);
 const pic = (c, cls = '', big = cls === 'hero') => `<img class="${cls}" src="img/${ROLES[c].img}${big ? '' : '-s'}.webp" alt="${ROLES[c].name}">`;
+// 最近一次结果存在本机，刷新或回到首页后还能找回
+const store = {
+  get() { try { const a = JSON.parse(localStorage.getItem('naiwa-last')); return Array.isArray(a) && a.length === QUESTIONS.length && a.every((k) => k >= 0 && k < 4) ? score(a) : null; } catch { return null; } },
+  set(a) { try { localStorage.setItem('naiwa-last', JSON.stringify(a)); } catch { /* 无痕模式下不保存 */ } },
+};
 let order = [], answers = [], cur = 0, locked = false;
 
 function show(id) {
@@ -75,7 +80,7 @@ function pick(k) {
   document.querySelectorAll('.opt').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.k === k));
   setTimeout(() => {
     if ($('#quiz').hidden) return;
-    if (++cur < QUESTIONS.length) ask(); else finish(score(answers));
+    if (++cur < QUESTIONS.length) ask(); else { store.set(answers); finish(score(answers)); }
   }, 260);
 }
 
@@ -99,17 +104,17 @@ function finish(r, shared) {
     <p class="dna">${DNA}</p>
     <div class="acts">${shared ? '<button class="btn big main" data-act="start">我也要鉴定</button>'
       : '<button class="btn main" data-act="image">生成分享图</button><button class="btn white" data-act="copy">复制结果链接</button><button class="btn white" data-act="start">重新鉴定</button>'}
-      <button class="btn white" data-act="home">查看全部奶家人</button></div>
+      <button class="btn white" data-act="family">查看全部奶家人</button></div>
     <div class="stick">${shared ? '<button class="btn" data-act="start">我也要鉴定</button>' : '<button class="btn" data-act="image">生成分享图</button>'}</div>`;
   $('#result').onclick = (e) => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
-    ({ start, home, image: () => shareImage(r), copy: () => copyLink(b) })[b.dataset.act]();
+    ({ start, family: openFamily, image: () => shareImage(r), copy: () => copyLink(b) })[b.dataset.act]();
   };
   show('result');
   $('#result h1').focus({ preventScroll: true });
 }
-function home() { history.replaceState(null, '', location.pathname); show('home'); $('#home h1').focus({ preventScroll: true }); }
+function home() { $('#last').hidden = !store.get(); history.replaceState(null, '', location.pathname); show('home'); $('#home h1').focus({ preventScroll: true }); }
 
 async function copyLink(b) {
   const old = '复制结果链接';
@@ -121,12 +126,18 @@ function openDlg(html) {
   $('#dlgbody').innerHTML = html + '<div class="acts"><button class="btn white" id="dlgx">关闭</button></div>';
   $('#dlgx').onclick = () => $('#dlg').close();
   $('#dlgbody .acts').prepend(...document.querySelectorAll('#dlgbody [data-lead]'));
-  if (!$('#dlg').open) $('#dlg').showModal();
+  if (!$('#dlg').open) { $('#dlg').showModal(); history.pushState({ dlg: 1 }, ''); }
   $('#dlg').scrollTop = 0;
 }
-function openRole(c) {
+const shelves = () => [0, 4, 8, 12].map((i) => `<div class="shelf">${codes.slice(i, i + 4).map((c) => `<button data-c="${c}">${pic(c)}</button>`).join('')}</div>`).join('');
+function openFamily() {
+  openDlg(`<h2 id="dlgt" class="famt">全部奶家人</h2><div class="fridge">${shelves()}</div>`);
+  $('#dlgbody .fridge').onclick = (e) => { const b = e.target.closest('[data-c]'); if (b) openRole(b.dataset.c, true); };
+}
+function openRole(c, fromFamily) {
   const r = ROLES[c];
-  openDlg(`${pic(c, 'hero')}<p class="code">${c}</p><h2 id="dlgt">${r.name}</h2><p class="tag">${r.tag}</p><p>${r.text}</p>`);
+  openDlg(`${fromFamily ? '<button class="btn" data-lead id="tofam">返回图鉴</button>' : ''}${pic(c, 'hero')}<p class="code">${c}</p><h2 id="dlgt">${r.name}</h2><p class="tag">${r.tag}</p><p>${r.text}</p>`);
+  if (fromFamily) $('#tofam').onclick = openFamily;
 }
 
 const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
@@ -191,15 +202,24 @@ async function shareImage(r) {
 }
 
 const codes = Object.keys(ROLES);
-$('#fridge').innerHTML = [0, 4, 8, 12].map((i) => `<div class="shelf">${codes.slice(i, i + 4).map((c) => `<button data-c="${c}">${pic(c)}</button>`).join('')}</div>`).join('');
+$('#fridge').innerHTML = shelves();
 $('#fridge').onclick = (e) => { const b = e.target.closest('[data-c]'); if (b) openRole(b.dataset.c); };
 $('#start').onclick = start;
+$('#last').onclick = () => finish(store.get());
+// 弹窗打开时，手机返回键只关弹窗，不离开页面
+$('#dlg').addEventListener('close', () => { if (history.state && history.state.dlg) history.back(); });
+addEventListener('popstate', () => { if ($('#dlg').open) $('#dlg').close(); });
 $('#back').onclick = () => { if (locked) return; if (cur) { cur--; ask(); } else home(); };
 $('#opts').onclick = (e) => { const b = e.target.closest('.opt'); if (b) pick(+b.dataset.k); };
 $('#dlg').onclick = (e) => { if (e.target === $('#dlg')) $('#dlg').close(); };
 addEventListener('keydown', (e) => {
   if (!$('#quiz').hidden && /^[1-4]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) pick(order[cur][e.key - 1]);
 });
-function fromHash() { const c = location.hash.slice(1).toUpperCase(); if (Object.hasOwn(ROLES, c)) finish({ code: c }, true); }
+function fromHash() {
+  const c = location.hash.slice(1).toUpperCase(), mine = store.get();
+  if (!Object.hasOwn(ROLES, c)) return;
+  if (mine && mine.code === c) finish(mine); else finish({ code: c }, true);
+}
 addEventListener('hashchange', fromHash);
+$('#last').hidden = !store.get();
 fromHash();
