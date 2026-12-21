@@ -102,14 +102,20 @@ $$('.hall').forEach((s) => io.observe(s));
 
 /* 戳一下 */
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-const bubble = $('.bubble'); let bubbleT;
+const bubble = $('.bubble'); let bubbleT, bubbleActor = null;
 const SAY = ['慢点滑。', '你戳我干嘛。', '我只是路过的。', '往下还有东西。', '我是奶蛙，不是青蛙。', '今天也没有什么计划。', '比心。不是给你的。'];
+function positionBubble() {
+  if (bubble.hidden || !bubbleActor?.screen) return;
+  const bw = bubble.offsetWidth || 120;
+  bubble.style.left = clamp(bubbleActor.screen.cx + 16, bw + 12, W - 12) + 'px';
+  bubble.style.top = clamp(bubbleActor.screen.bottom - bubbleActor.screen.hpx - 10, 64, H - 24) + 'px';
+}
 function say(text, a) {
   if (!a?.screen) return;
+  bubbleActor = a;
   bubble.textContent = text; bubble.hidden = false;
-  bubble.style.left = clamp(a.screen.cx + 16, 190, W - 8) + 'px';
-  bubble.style.top = (a.screen.bottom - a.screen.hpx - 6) + 'px';
-  clearTimeout(bubbleT); bubbleT = setTimeout(() => { bubble.hidden = true; }, 2200);
+  positionBubble();
+  clearTimeout(bubbleT); bubbleT = setTimeout(() => { bubble.hidden = true; bubbleActor = null; }, 2200);
 }
 document.addEventListener('pointerdown', (e) => {
   if (e.target.closest('.orb')) return;
@@ -146,12 +152,13 @@ function frame(t) {
     for (const gh of ghosts) { const r = gh.parentElement.getBoundingClientRect(); gh.style.transform = `translate3d(0,${((r.top + r.height / 2 - H / 2) * -0.25).toFixed(1)}px,0)`; }
   }
   shadows.length = 0;
-  for (const a of actors) {
+  for (let i = actors.length - 1; i >= 0; i--) {
+    const a = actors[i];
     const m = a.m; if (!m) continue;
     let cx, bottom, hpx, extraY = 0, revealY = 1e6;
     if (a.walk) {
       const k = (t - a.t0) / a.dur;
-      if (k > 1) { scene.remove(m); actors.splice(actors.indexOf(a), 1); continue; }
+      if (k > 1) { scene.remove(m); actors.splice(i, 1); continue; }
       hpx = W < 820 ? 66 : 92;
       cx = a.dir > 0 ? lerp(-80, W + 80, k) : lerp(W + 80, -80, k);
       bottom = H - 10; extraY = Math.abs(Math.sin(k * 40)) * 7;
@@ -217,6 +224,7 @@ function frame(t) {
     const ak = (t - a.poke) / 1000, alive = ak < 0 ? 0 : ak < 0.7 ? 1 : clamp(1 - (ak - 0.7) / 2.2, 0, 1);
     for (const mt of m.userData.mats) { mt.uniforms.uFlash.value = fl * (1 - alive); mt.uniforms.uAlive.value = alive; mt.uniforms.uRevealY.value = revealY; }
   }
+  positionBubble();
   drawBg(t);
   if (R) R.render(scene, cam);
 }
@@ -266,6 +274,7 @@ const WORDS = [['喜悦', .84, .52, .58], ['兴奋', .74, .86, .52], ['敬畏', 
   ['爱', .88, .3, .4], ['惊讶', .2, .82, -.1], ['羞耻', -.62, .3, -.7], ['孤独', -.7, -.4, -.5], ['厌恶', -.7, .4, .2], ['困', -.1, -.9, -.4], ['期待', .6, .5, .2],
   ['感激', .8, .1, .1], ['嫉妒', -.6, .5, -.2], ['委屈', -.6, .1, -.6], ['得意', .6, .4, .7], ['紧张', -.4, .7, -.4], ['放空', .1, -.7, 0], ['想家', -.3, -.2, -.4]];
 const orb = $('.orb'), og = orb.getContext('2d');
+const bodyFont = getComputedStyle(document.body).fontFamily;
 let rotY = 0.6, rotX = -0.35, drag = null, spin = 0.0025;
 orb.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY]; orb.setPointerCapture(e.pointerId); });
 orb.addEventListener('pointermove', (e) => { if (!drag) return; rotY += (e.clientX - drag[0]) * 0.008; rotX = clamp(rotX + (e.clientY - drag[1]) * 0.006, -1.3, 1.3); drag = [e.clientX, e.clientY]; });
@@ -293,7 +302,7 @@ function drawOrb(t) {
   }
   g.strokeStyle = rgb(ink, 0.9); g.beginPath(); g.arc(cx, cy, rad, 0, Math.PI * 2); g.stroke();
   // 坐标轴
-  g.font = `13px ${getComputedStyle(document.body).fontFamily}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `13px ${bodyFont}`; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const [v, a, d, n, p] of [[1, 0, 0, '不愉快', '愉快'], [0, 1, 0, '松弛', '激动'], [0, 0, 1, '无力', '掌控']]) {
     const A = P(-v * 1.12, -a * 1.12, -d * 1.12), B = P(v * 1.12, a * 1.12, d * 1.12);
     g.strokeStyle = rgb(ink, 0.35); g.setLineDash([3, 4]); g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.stroke(); g.setLineDash([]);
@@ -304,7 +313,7 @@ function drawOrb(t) {
   const pts = WORDS.map(([s, v, a, d]) => [s, ...P(v * 0.92, a * 0.92, d * 0.92)]).sort((p, q) => p[3] - q[3]);
   for (const [s, x, y, z] of pts) {
     const k = (z + 1) / 2;
-    g.font = `${Math.round(12 + k * 10)}px ${getComputedStyle(document.body).fontFamily}`;
+    g.font = `${Math.round(12 + k * 10)}px ${bodyFont}`;
     g.fillStyle = rgb(ink, 0.3 + k * 0.7);
     g.beginPath(); g.arc(x, y - 12 - k * 4, 1.6, 0, Math.PI * 2); g.fill();
     g.fillText(s, x, y);

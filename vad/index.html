@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="ky — Researching whether physiological signals (heart rate, skin conductance, EEG) reflect emotion or the stimulus itself, alongside open-source research data tools.">
+  <meta name="description" content="ky — 在本地浏览器中三维探索 NRC-VAD 情绪词空间（愉悦度 × 唤醒度 × 掌控感）。">
   <meta name="theme-color" content="#040a14">
+  <link rel="icon" href="../naiwa/img/icon.png">
   <title>VAD 情绪词宇宙 — ky</title>
 
   <!-- Optional Google Fonts (non-blocking, works cleanly offline via file://) -->
@@ -23,18 +24,27 @@
     >
   </noscript>
 
-  <link rel="stylesheet" href="../research/style.css">
+  <link rel="stylesheet" href="../research/style.css?v=2">
 </head>
 <body class="vad-only">
   <main id="main-content" style="padding-top:24px">
-    <p style="max-width:1200px;margin:0 auto;padding:0 24px"><a href="../" style="color:inherit">← 回到桌面</a></p>
+    <nav class="vad-topbar" aria-label="Page navigation">
+      <a id="vad-back-link" class="vad-back-link" href="../">← 回到奶蛙宇宙</a>
+      <div class="lang-toggle" role="group" aria-label="Language switch" data-i18n-aria="aria_lang_switch">
+        <button type="button" class="lang-btn" data-lang="en" lang="en" aria-pressed="false">EN</button>
+        <span class="lang-sep" aria-hidden="true">/</span>
+        <button type="button" class="lang-btn" data-lang="ja" lang="ja" aria-pressed="false">日本語</button>
+        <span class="lang-sep" aria-hidden="true">/</span>
+        <button type="button" class="lang-btn is-active" data-lang="zh" lang="zh-CN" aria-pressed="true">中文</button>
+      </div>
+    </nav>
     <section id="lab" class="section">
       <div class="container">
         <header class="section-header reveal">
-          <span class="section-index" data-i18n="lab_index">04 // INTERACTIVE LAB</span>
-          <h2 class="section-title" data-i18n="lab_title">Interactive Lab</h2>
-          <p class="section-lead" data-i18n="lab_lead">
-            Explore dimensional affect locally with the NRC-VAD Explorer, and inspect idealized post-stimulus HR/SCL recovery curves.
+          <span class="section-index">VAD // 3D AFFECTIVE LEXICON</span>
+          <h1 id="vad-only-title" class="section-title">情绪词宇宙</h1>
+          <p id="vad-only-lead" class="section-lead">
+            在本地浏览器中三维探索 NRC-VAD 情绪词空间（愉悦度 × 唤醒度 × 掌控感），支持近邻检索、词距对比与情绪混合。
           </p>
         </header>
 
@@ -584,101 +594,10 @@
               </p>
             </footer>
           </article>
-
-          <!-- Lab 02: HR / SCL Recovery Curve -->
-          <article id="recovery-curve" class="demo-module glass-panel reveal" aria-labelledby="recovery-demo-title">
-            <div class="demo-header">
-              <div class="demo-title-col">
-                <div class="demo-kicker-row">
-                  <span class="demo-kicker" data-i18n="rec_kicker">LAB 02 · RECOVERY MODEL</span>
-                  <span class="sim-badge" data-i18n="sim_badge">Simulation — illustrative, not study data</span>
-                </div>
-                <h3 id="recovery-demo-title" class="demo-title" data-i18n="rec_title">HR / SCL Recovery Curve</h3>
-              </div>
-              <p class="demo-subtitle" data-i18n-html="rec_subtitle">
-                Exponential recovery <code class="inline-formula">y(t) = B + A·e<sup>−t/τ</sup></code> following a stimulus at <code class="inline-formula">t = 0</code>.
-              </p>
-            </div>
-
-            <div class="demo-body demo-body-recovery">
-              <div class="canvas-stage recovery-stage">
-                <canvas
-                  id="recovery-canvas"
-                  role="img"
-                  aria-label="Simulated physiological exponential recovery curve after a stimulus"
-                  data-i18n-aria="aria_recovery_canvas"
-                ></canvas>
-                <div class="canvas-hint" data-i18n="rec_canvas_hint">Hover along the curve to inspect instantaneous recovery</div>
-              </div>
-
-              <div class="demo-controls">
-                <div class="mode-switch" role="group" aria-label="Physiological signal type" data-i18n-aria="aria_signal_type">
-                  <button type="button" class="mode-btn is-active" data-signal="hr" aria-pressed="true">
-                    HR (bpm)
-                  </button>
-                  <button type="button" class="mode-btn" data-signal="scl" aria-pressed="false">
-                    SCL (µS)
-                  </button>
-                </div>
-
-                <div class="readout-hero recovery-highlight">
-                  <div class="readout-label-row">
-                    <span class="readout-kicker" data-i18n="rec_t90_kicker">TIME TO 90% RECOVERY</span>
-                    <span class="readout-dist" data-i18n="rec_t90_sub">within 0.1·A of baseline</span>
-                  </div>
-                  <div class="readout-primary" id="rec-t90-value">18.42 s</div>
-                  <div class="formula-line" id="rec-formula-line">
-                    t₉₀ = τ · ln(10) = 8.0 × 2.3026
-                  </div>
-                </div>
-
-                <div class="sliders-stack">
-                  <div class="slider-group">
-                    <div class="slider-header">
-                      <label for="rec-baseline" data-i18n="rec_baseline_lbl">Baseline (B)</label>
-                      <output for="rec-baseline" id="rec-baseline-out">68.0 bpm</output>
-                    </div>
-                    <input type="range" id="rec-baseline" min="50" max="100" step="0.5" value="68">
-                  </div>
-
-                  <div class="slider-group">
-                    <div class="slider-header">
-                      <label for="rec-amplitude" data-i18n="rec_amp_lbl">Peak Amplitude (A)</label>
-                      <output for="rec-amplitude" id="rec-amplitude-out">+22.0 bpm</output>
-                    </div>
-                    <input type="range" id="rec-amplitude" min="5" max="45" step="0.5" value="22">
-                  </div>
-
-                  <div class="slider-group">
-                    <div class="slider-header">
-                      <label for="rec-tau" data-i18n="rec_tau_lbl">Recovery Time Constant (τ)</label>
-                      <output for="rec-tau" id="rec-tau-out">8.0 s</output>
-                    </div>
-                    <input type="range" id="rec-tau" min="2" max="30" step="0.5" value="8">
-                  </div>
-                </div>
-
-                <div class="mini-stats">
-                  <div class="mini-stat">
-                    <span class="mini-stat-label" data-i18n="rec_stat_peak">Peak (B + A)</span>
-                    <strong class="mini-stat-value" id="rec-peak-out">90.0 bpm</strong>
-                  </div>
-                  <div class="mini-stat">
-                    <span class="mini-stat-label" data-i18n="rec_stat_target">90% Target (B + 0.1A)</span>
-                    <strong class="mini-stat-value" id="rec-target-out">70.2 bpm</strong>
-                  </div>
-                  <div class="mini-stat">
-                    <span class="mini-stat-label" data-i18n="rec_stat_t50">Half-life t₅₀ = τ·ln(2)</span>
-                    <strong class="mini-stat-value" id="rec-t50-out">5.55 s</strong>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </article>
         </div>
       </div>
     </section>
   </main>
-  <script src="../research/main.js"></script>
+  <script src="../research/main.js?v=2"></script>
 </body>
 </html>

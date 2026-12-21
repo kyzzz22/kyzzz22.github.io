@@ -115,7 +115,7 @@ function layEgg(f) {
   if (eggs.length >= 4) { const old = eggs.shift(); scene.remove(old.m); }
   const m = new THREE.Mesh(eggGeo, eggMat); m.castShadow = true; m.scale.set(0.26, 0.34, 0.26); scene.add(m);
   const sp = Math.hypot(f.vx, f.vz), back = sp > 0.1 ? [-f.vx / sp, -f.vz / sp] : [Math.sin(f.face + Math.PI), Math.cos(f.face + Math.PI)];
-  eggs.push({ egg: true, m, x: f.x + back[0] * (f.r + 0.3), z: f.z + back[1] * (f.r + 0.3), vx: 0, vz: 0, r: 0.28, mass: 0.35, alive: true, y: 0, vy: 0, life: 12 });
+  eggs.push({ egg: true, owner: f, lastHit: null, m, x: f.x + back[0] * (f.r + 0.3), z: f.z + back[1] * (f.r + 0.3), vx: 0, vz: 0, r: 0.28, mass: 0.35, alive: true, y: 0, vy: 0, life: 12 });
   beep(900, 0.05, 0.06);
 }
 
@@ -157,7 +157,8 @@ function collide(a, b) {
   if (hard > 2.5) {
     a.squash = b.squash = T;
     if (!a.egg && !b.egg) { a.lastHit = b; a.lastHitT = T; b.lastHit = a; b.lastHitT = T; }
-    else if (a.egg && !b.egg) a.lastHit = b; else if (b.egg && !a.egg) b.lastHit = a;
+    else if (a.egg && !b.egg) { const src = a.lastHit || a.owner; if (src && src !== b) { b.lastHit = src; b.lastHitT = T; } a.lastHit = b; }
+    else if (b.egg && !a.egg) { const src = b.lastHit || b.owner; if (src && src !== a) { a.lastHit = src; a.lastHitT = T; } b.lastHit = a; }
     if (a.key === 'naifen' && !b.egg && b.key !== 'naifen') { b.rev = T + 1.5; say(b, '😵 晕乎乎'); }
     if (b.key === 'naifen' && !a.egg && a.key !== 'naifen') { a.rev = T + 1.5; say(a, '😵 晕乎乎'); }
     boing(clamp(hard / 50, 0.04, 0.16));
@@ -341,7 +342,7 @@ function go() {
 }
 async function startMatch() {
   $('#pick').hidden = true; $('#end').hidden = true; $('#tut').hidden = true;
-  clearFighters(); outOrder = []; endAt = 0; warned = false; state = 'load'; toast('准备……', 4000, true);
+  clearFighters(); outOrder = []; endAt = 0; warned = false; state = 'load'; $('#timer').textContent = ''; toast('准备……', 4000, true);
   const others = KEYS.filter((k) => k !== pick).sort(() => Math.random() - 0.5).slice(0, 3);
   const keys = [pick, ...others], spots = [[0, 2.6], [-2.6, 0], [0, -2.6], [2.6, 0]];
   F = await Promise.all(keys.map((k, i) => makeFighter(k, spots[i][0], spots[i][1], i === 0)));
@@ -367,7 +368,7 @@ $('#go').onclick = go;
 $('#help').onclick = () => { $('#pick').hidden = true; $('#tut').hidden = false; };
 $('#tut-ok').onclick = () => { seenTut = true; try { localStorage.setItem('brawl-tut', '1'); } catch { /* */ } $('#tut').hidden = true; if (pick) startMatch(); else $('#pick').hidden = false; };
 $('#again').onclick = startMatch;
-$('#repick').onclick = () => { $('#end').hidden = true; $('#pick').hidden = false; state = 'pick'; clearFighters(); idleShow(); };
+$('#repick').onclick = () => { $('#end').hidden = true; $('#pick').hidden = false; state = 'pick'; clearFighters(); $('#timer').textContent = ''; $('#roster').innerHTML = ''; $('#skill').textContent = ''; idleShow(); };
 
 async function idleShow() {
   const list = await Promise.all(KEYS.map((k, i) => { const a = i / KEYS.length * Math.PI * 2; return makeFighter(k, Math.sin(a) * 2.6, Math.cos(a) * 2.6, false); }));

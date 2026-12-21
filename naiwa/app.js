@@ -187,6 +187,7 @@ async function drawShare(r) {
   t('角色模型：sheepbooy，CC BY-NC 4.0', W - 80, 1902, 20, '#c9d6f5', { a: 'right', b: 1 });
   return cv;
 }
+let lastShareUrl = null;
 async function shareImage(r) {
   const btns = document.querySelectorAll('[data-act=image]');
   btns.forEach((b) => { b.textContent = '正在生成'; b.disabled = true; });
@@ -195,8 +196,10 @@ async function shareImage(r) {
     const blob = await new Promise((ok) => cv.toBlob(ok, 'image/png'));
     const file = new File([blob], name, { type: 'image/png' });
     const canShare = !WECHAT && touch && navigator.canShare && navigator.canShare({ files: [file] });
+    if (lastShareUrl) { URL.revokeObjectURL(lastShareUrl); lastShareUrl = null; }
+    const dlUrl = (!canShare && !WECHAT) ? (lastShareUrl = URL.createObjectURL(blob)) : '';
     const act = canShare ? '<button class="btn" data-lead id="send">发给朋友</button>'
-      : WECHAT ? '' : `<a class="btn" data-lead download="${name}" href="${URL.createObjectURL(blob)}">保存图片</a>`;
+      : WECHAT ? '' : `<a class="btn" data-lead download="${name}" href="${dlUrl}">保存图片</a>`;
     // 微信里只有 data 地址的图片能长按保存
     openDlg(`<h2 id="dlgt" style="font-size:26px;text-align:center;margin-bottom:10px">${touch ? '长按图片保存' : '你的鉴定结果图'}</h2><img class="share" src="${cv.toDataURL('image/png')}" alt="${ROLES[r.code].name}的鉴定结果图">${act}`);
     if (canShare) $('#send').onclick = () => navigator.share({ files: [file] }).catch(() => {});

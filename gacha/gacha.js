@@ -63,6 +63,7 @@
   const hour = () => (forced ?? PREVIEW[preview] ?? hourNow());
   let light;
   function computeLight(h) {
+    h = ((h % 24) + 24) % 24;
     const i = KEYS.findIndex((k) => k[0] > h), a = KEYS[i - 1], b = KEYS[i], t = (h - a[0]) / (b[0] - a[0]);
     const bg = mix(hex(a[1]), hex(b[1]), t), warm = mix(hex(a[2]), hex(b[2]), t), warmth = a[3] + (b[3] - a[3]) * t, power = a[4] + (b[4] - a[4]) * t;
     const day = h >= 6 && h <= 18, th = day ? (h - 6) / 12 * Math.PI : (((h - 18 + 24) % 24) / 12) * Math.PI;
@@ -429,7 +430,7 @@
   function openSheet() {
     $('#ins-body').innerHTML = `<div class="frame sheet" style="text-align:left"><h2><span class="en">ARCHIVE</span>收藏馆</h2>
       <div class="drawers">${drawersHTML()}</div>
-      <p class="direct">不想抽？<a href="../naiwa/">奶蛙鉴定</a> · <a href="../vad/">情绪词宇宙</a> · <a href="../research/">研究</a></p>
+      <p class="direct">不想抽？<a href="../">首页</a> · <a href="../naiwa/">奶蛙鉴定</a> · <a href="../vad/">情绪词宇宙</a> · <a href="../research/">研究</a></p>
       <div class="acts"><button class="btn" data-close>关上</button></div></div>`;
     if (!$('#inspect').open) $('#inspect').showModal();
   }
@@ -503,7 +504,7 @@
     const it = COLLECT[i], rec = st.got[it.id], pos = owned.indexOf(i), k = key(it);
     const when = new Date(rec.t), date = `${when.getFullYear()}.${String(when.getMonth() + 1).padStart(2, '0')}.${String(when.getDate()).padStart(2, '0')} ${when.toTimeString().slice(0, 5)}`;
     const shiny = rec.n >= 3 && !it.gold, role = k && ROLE_BY_IMG[k], sp = k && window.SPECIES?.[k];
-    const grow = it.gold ? '' : rec.n < 3 ? `再抽到 ${3 - rec.n} 次，会变成闪卡。` : rec.n < 5 ? `再抽到 ${5 - rec.n} 次，解锁“奶家的话”。` : '';
+    const grow = it.gold ? '' : rec.n < 3 ? `再抽到 ${3 - rec.n} 次，会变成闪卡。` : (role && rec.n < 5) ? `再抽到 ${5 - rec.n} 次，解锁“奶家的话”。` : '';
     const homeLine = role && rec.n >= 5 ? `<div class="sec"><h4>奶家的话</h4><p>${esc(role.home)}</p></div>` : '';
     const bonds = k && !it.gold ? bondsOf(k).map((o) => {
       const other = byKey(o), got = has('s-' + o);

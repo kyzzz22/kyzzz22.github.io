@@ -103,11 +103,15 @@ body.quizzing footer{display:none}
 
 .stick{display:none}
 footer a{color:inherit}
+.back-home{display:inline-flex;align-items:center;gap:4px;margin-bottom:14px;padding:4px 12px;border:2px solid rgba(255,255,255,.45);border-radius:99px;color:#fff;text-decoration:none;font-size:14px;font-weight:600;line-height:1.4;transition:background .15s,border-color .15s}
+.back-home:hover{background:rgba(255,255,255,.14);border-color:#fff}
+body.quizzing .back-home{display:none}
 
 @media(max-width:820px){
   main{padding:max(16px,env(safe-area-inset-top)) 16px 16px}
   /* 首页一屏放完：标题、冰箱、按钮 */
-  #home{display:flex;flex-direction:column;align-items:stretch;gap:0;min-height:calc(100vh - 32px);min-height:calc(100svh - 32px);padding-bottom:env(safe-area-inset-bottom)}
+  .back-home{margin-bottom:6px;font-size:13px;padding:3px 10px}
+  #home{display:flex;flex-direction:column;align-items:stretch;gap:0;min-height:calc(100vh - 64px);min-height:calc(100svh - 64px);padding-bottom:env(safe-area-inset-bottom)}
   .intro{display:contents}
   .intro h1{font-size:min(14.2vw,84px);line-height:1.06;text-align:center}
   .intro p{font-size:16px;margin:6px 0 12px;text-align:center}

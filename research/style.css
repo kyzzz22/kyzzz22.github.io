@@ -3171,3 +3171,33 @@ input[type="range"]::-moz-range-thumb {
     transform: none !important;
   }
 }
+
+/* ==========================================================================
+   Standalone /vad/ Page Layout
+   ========================================================================== */
+
+.vad-only .section {
+  padding-top: 28px;
+}
+
+.vad-topbar {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 24px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.vad-back-link {
+  color: var(--text-secondary, #cbd5e1);
+  text-decoration: none;
+  font-size: 0.92rem;
+  transition: color 0.2s ease;
+}
+
+.vad-back-link:hover {
+  color: var(--text-primary, #f8fafc);
+}

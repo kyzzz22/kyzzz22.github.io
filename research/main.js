@@ -672,6 +672,11 @@
   const I18N = {
     en: {
       page_title: 'ky — amor fati | Emotion & Physiology Research',
+      vad_page_title: 'VAD Explorer — ky',
+      vad_back_home: '← Back to Naiwa Verse',
+      vad_only_title: 'VAD Emotion Universe',
+      vad_only_lead:
+        'Explore Valence × Arousal × Dominance in 3D locally in your browser — search nearest neighbors, compare word distances, and blend emotions.',
       meta_description:
         'ky — Researching whether physiological signals (heart rate, skin conductance, EEG) reflect emotion or the stimulus itself, alongside open-source research data tools.',
 
@@ -977,6 +982,11 @@
 
     ja: {
       page_title: 'ky — amor fati | 感情と生理信号の研究',
+      vad_page_title: 'VAD 感情語エクスプローラー — ky',
+      vad_back_home: '← 奶蛙宇宙へ戻る',
+      vad_only_title: 'VAD 感情語の宇宙',
+      vad_only_lead:
+        '快-不快（Valence）・覚醒度（Arousal）・支配性（Dominance）の 3 次元空間をブラウザ内で探索し、近傍語・語間距離・感情ブレンドを確認できます。',
       meta_description:
         'ky — 心拍・皮膚コンダクタンス・脳波などの生理信号が感情を反映しているのか、それとも刺激そのものを反映しているのかを検証し、オープンソースの研究データツールを開発しています。',
 
@@ -1283,6 +1293,11 @@
 
     zh: {
       page_title: 'ky — amor fati | 情绪与生理信号研究',
+      vad_page_title: 'VAD 情绪词宇宙 — ky',
+      vad_back_home: '← 回到奶蛙宇宙',
+      vad_only_title: '情绪词宇宙',
+      vad_only_lead:
+        '在本地浏览器中三维探索 NRC-VAD 情绪词空间（愉悦度 × 唤醒度 × 掌控感），支持近邻检索、词距对比与情绪混合。',
       meta_description:
         'ky — 研究心率、皮肤电导与脑电等生理信号究竟反映情绪还是刺激本身，并构建开源科研数据工具。',
 
@@ -1632,6 +1647,9 @@
     } catch (_) {
       // Ignore storage access errors (e.g. private browsing or restricted file://)
     }
+    if (document.body && document.body.classList.contains('vad-only')) {
+      return 'zh';
+    }
     return DEFAULT_LANG;
   }
 
@@ -1671,7 +1689,16 @@
     document.documentElement.lang = HTML_LANG_MAP[currentLang] || 'en';
 
     const dict = I18N[currentLang];
-    if (Object.prototype.hasOwnProperty.call(dict, 'page_title')) {
+    const isVadOnly = Boolean(document.body && document.body.classList.contains('vad-only'));
+    if (isVadOnly) {
+      document.title = t('vad_page_title');
+      const vadBack = document.getElementById('vad-back-link');
+      if (vadBack) vadBack.textContent = t('vad_back_home');
+      const vadOnlyTitle = document.getElementById('vad-only-title');
+      if (vadOnlyTitle) vadOnlyTitle.textContent = t('vad_only_title');
+      const vadOnlyLead = document.getElementById('vad-only-lead');
+      if (vadOnlyLead) vadOnlyLead.textContent = t('vad_only_lead');
+    } else if (Object.prototype.hasOwnProperty.call(dict, 'page_title')) {
       document.title = dict.page_title;
     }
     const metaDesc = document.querySelector('meta[name="description"]');
