@@ -18,6 +18,14 @@ const ROSTER = {
 const KEYS = Object.keys(ROSTER);
 
 /* ======================= 场景 ======================= */
+{
+  const t = document.createElement('canvas');
+  if (!(t.getContext('webgl2') || t.getContext('webgl'))) {
+    document.querySelector('.how').textContent = '这个游戏要用到 3D，你现在的浏览器打不开。换 Chrome、Safari 或者手机再试试。';
+    document.querySelector('#go').textContent = '暂时玩不了';
+    throw new Error('no webgl');
+  }
+}
 const gl = $('#gl'), hud = $('#hud'), hg = hud.getContext('2d');
 const R = new THREE.WebGLRenderer({ canvas: gl, antialias: true, alpha: true });
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
