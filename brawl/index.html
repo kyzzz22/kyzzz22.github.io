@@ -4,12 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>奶家人大乱斗 · ky</title>
-<meta name="description" content="按住走，点一下冲。把别的奶家人撞下台，最后站着的赢。">
+<meta name="description" content="按住走，点一下冲。叠高击飞值，抢奶瓶道具，把别的奶家人撞下台！">
 <meta name="theme-color" content="#bfe6ff">
 <link rel="icon" href="../naiwa/img/icon.png">
 <link rel="preload" href="kuaile.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="modulepreload" href="../lib/three.js">
-<link rel="stylesheet" href="brawl.css?v=3">
+<link rel="stylesheet" href="brawl.css?v=4">
 </head>
 <body>
 <canvas id="gl" aria-label="擂台"></canvas>
@@ -20,13 +20,19 @@
   <div class="roster" id="roster"></div>
   <span class="timer" id="timer"></span>
 </header>
+<p class="event-bar" id="event-bar" aria-live="polite"></p>
 <div id="tags"></div>
 <p class="toast" id="toast" role="status" aria-live="polite"></p>
 <p class="skill" id="skill"></p>
 
 <section class="panel" id="pick">
   <h1>奶家人大乱斗</h1>
-  <p class="how">把别人撞出圈，最后站在台上的赢！</p>
+  <p class="how">叠高击飞值，抢奶瓶 Buff，把别人撞出圈！</p>
+  <div class="mode-bar" role="group" aria-label="游戏模式">
+    <button class="mode-btn" type="button" data-mode="classic" aria-pressed="true">经典 4 人局</button>
+    <button class="mode-btn" type="button" data-mode="endless" aria-pressed="false">无尽车轮战</button>
+  </div>
+  <div class="stats-bar" id="stats-bar"></div>
   <div class="cards" id="cards"></div>
   <div class="acts">
     <button class="btn solid" id="go" type="button" disabled>先选一个</button>
@@ -37,15 +43,18 @@
 <section class="panel" id="tut" hidden>
   <h2>怎么玩</h2>
   <ol class="steps">
-    <li><span class="ic">👆</span><b>按住屏幕</b>你的奶家人会往手指那边走。</li>
-    <li><span class="ic">💥</span><b>点一下</b>朝点的地方猛冲，把别人撞飞。冲完要歇一下。</li>
-    <li><span class="ic">⭕</span><b>别掉出圈</b>圈会越来越小，掉下去就输了。</li>
+    <li><span class="ic">👆</span><b>按住走 · 点一下冲</b>按住屏幕朝手指移动，轻点一下向该方向猛冲（电脑支持 WASD + 空格）。</li>
+    <li><span class="ic">💢</span><b>叠高击飞值 %</b>挨重撞会涨百分比，数值越高越容易飞！绕后撞击触发<b>背刺暴击</b>，对撞会<b>拼刀</b>。</li>
+    <li><span class="ic">🍼</span><b>抢奶瓶 · 防事件</b>台边定时刷巨化牛奶、无限连冲、震波，还会随机触发牛奶打滑、巨蛋雨、重力倾斜！</li>
+    <li><span class="ic">🏆</span><b>解锁全部 10 位奶家人</b>打胜场、撞飞对手或打无尽车轮战可解锁新角色，还会联动你的物种鉴定本命与扭蛋闪卡。</li>
   </ol>
   <button class="btn solid" id="tut-ok" type="button">懂了，开打</button>
 </section>
 
 <section class="panel" id="end" hidden>
   <h2 id="end-title"></h2>
+  <div class="honors" id="end-honors"></div>
+  <div class="unlock-box" id="end-unlock" hidden></div>
   <ol class="log" id="end-log"></ol>
   <div class="acts">
     <button class="btn solid" id="again" type="button">再来一局</button>
@@ -55,6 +64,6 @@
 </section>
 
 <script src="../lib/species.js?v=1"></script>
-<script type="module" src="brawl.js?v=6"></script>
+<script type="module" src="brawl.js?v=7"></script>
 </body>
 </html>
