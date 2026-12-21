@@ -21,7 +21,7 @@ const ROSTER = {
   naiwa:  { name: '奶蛙', w: '中', mass: 1.0, r: 0.62, dash: 1.0, skill: '每 6 秒长出一颗心，挡下一次撞击，还把对方弹回去。' },
   naishi: { name: '奶屎', w: '重', mass: 3.0, r: 0.74, dash: 0.75, walk: 0.8, skill: '超重，几乎推不动。就是走得慢。' },
   sigma:  { name: '西格玛', w: '重', mass: 2.6, r: 0.66, dash: 1.0, skill: '抱着手臂时推不动。冲出去那一下最脆。' },
-  naifen: { name: '奶粉', w: '轻', mass: 0.8, r: 0.58, dash: 1.1, walk: 1.1, skill: '撞到谁，谁就头晕两秒，走路方向全反。' },
+  naifen: { name: '奶粉', w: '轻', mass: 0.8, r: 0.58, dash: 1.1, walk: 1.1, skill: '撞到谁，谁就晕乎乎一秒半：走得慢，也冲不了。' },
   naiji:  { name: '奶鸡', w: '中', mass: 1.0, r: 0.6, dash: 1.0, skill: '边跑边下蛋，蛋可以拿来撞人。' },
   naidou: { name: '奶豆', w: '轻', mass: 0.75, r: 0.5, dash: 1.05, walk: 1.1, skill: '每撞飞一个，就变大一圈。' },
 };
@@ -124,16 +124,15 @@ const WALK = 3.4, DASH = 10.5;
 const massOf = (f) => f.egg ? f.mass : f.key === 'sigma' ? (T - f.dashT < 0.5 ? 0.8 : 2.6) : f.mass;
 const dashing = (f) => !f.egg && T - f.dashT < 0.35;
 function dash(f, dx, dz) {
-  if (f.cool > 0 || !f.alive) return false;
+  if (f.cool > 0 || !f.alive || T < f.rev) return false;
   const l = Math.hypot(dx, dz); if (l < 0.01) return false;
   f.vx = dx / l * DASH * f.c.dash; f.vz = dz / l * DASH * f.c.dash; f.dashT = T; f.cool = f.isMe ? 0.75 : 1.5;
   if (f.isMe) beep(520, 0.09, 0.1, 'triangle');
   return true;
 }
 function walk(f, dx, dz, dt, k = 1) {
-  if (T < f.rev) { dx = -dx; dz = -dz; }
   const l = Math.hypot(dx, dz); if (l < 0.05) return;
-  const ux = dx / l, uz = dz / l, max = WALK * (f.c.walk || 1) * k, along = f.vx * ux + f.vz * uz;
+  const ux = dx / l, uz = dz / l, max = WALK * (f.c.walk || 1) * k * (T < f.rev ? 0.45 : 1), along = f.vx * ux + f.vz * uz;
   if (along < max) { const a = Math.min(22 * dt, max - along); f.vx += ux * a; f.vz += uz * a; }
   // 自己走不会走出圈：靠边时往外的速度会被刹住，只有被撞才会掉下去
   const d = Math.hypot(f.x, f.z);
@@ -159,8 +158,8 @@ function collide(a, b) {
     a.squash = b.squash = T;
     if (!a.egg && !b.egg) { a.lastHit = b; a.lastHitT = T; b.lastHit = a; b.lastHitT = T; }
     else if (a.egg && !b.egg) a.lastHit = b; else if (b.egg && !a.egg) b.lastHit = a;
-    if (a.key === 'naifen' && !b.egg && b.key !== 'naifen') { b.rev = T + 2; say(b, '😵 头晕'); }
-    if (b.key === 'naifen' && !a.egg && a.key !== 'naifen') { a.rev = T + 2; say(a, '😵 头晕'); }
+    if (a.key === 'naifen' && !b.egg && b.key !== 'naifen') { b.rev = T + 1.5; say(b, '😵 晕乎乎'); }
+    if (b.key === 'naifen' && !a.egg && a.key !== 'naifen') { a.rev = T + 1.5; say(a, '😵 晕乎乎'); }
     boing(clamp(hard / 50, 0.04, 0.16));
     if (hard > 6) shake = 0.25;
     if (navigator.vibrate && (a.isMe || b.isMe)) try { navigator.vibrate(clamp(hard * 3, 10, 40)); } catch { /* */ }
@@ -236,8 +235,8 @@ gl.addEventListener('pointerup', () => {
   if (quick && me?.alive) {
     const p = worldAt(hold.x, hold.y);
     if (p) {
-      let dx = p[0] - me.x, dz = p[1] - me.z; if (T < me.rev) { dx = -dx; dz = -dz; }
-      if (dash(me, dx, dz)) tapFx = { x: p[0], z: p[1], t: T }; else toast('喘口气……', 700, true);
+      const dx = p[0] - me.x, dz = p[1] - me.z;
+      if (dash(me, dx, dz)) tapFx = { x: p[0], z: p[1], t: T }; else toast(T < me.rev ? '晕着呢，等一下' : '喘口气……', 700, true);
     }
   }
   hold = null;
@@ -312,7 +311,7 @@ function draw() {
   for (const f of F) {
     if (!f.alive || state === 'pick' || state === 'load') { f.tag.style.display = 'none'; continue; }
     const [x, y] = toScreen(f.x, 1.5 * f.size + 0.2, f.z);
-    const st = T - (f.sayT ?? -9) < 1.2 ? f.sayS : T < f.rev ? '😵 头晕' : f.shield ? '❤' : '';
+    const st = T - (f.sayT ?? -9) < 1.2 ? f.sayS : T < f.rev ? '😵 晕乎乎' : f.shield ? '❤' : '';
     f.tag.style.display = ''; f.tag.style.left = x + 'px'; f.tag.style.top = y + 'px';
     const html = `${f.isMe ? '<b>你</b>' : ''}${st ? `<i>${st}</i>` : ''}`;
     if (f.tag._h !== html) { f.tag.innerHTML = html; f.tag._h = html; }
