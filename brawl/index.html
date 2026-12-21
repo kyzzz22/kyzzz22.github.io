@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>奶家人大乱斗 · ky</title>
+<meta name="description" content="按住往后拉，松手冲出去。把别的奶家人撞下台，最后站着的赢。">
+<meta name="theme-color" content="#0a24ff">
+<link rel="icon" href="../naiwa/img/icon.png">
+<link rel="preload" href="../gacha/bsd-300.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="../lib/three.js">
+<link rel="stylesheet" href="brawl.css?v=1">
+</head>
+<body>
+<canvas id="gl" aria-label="擂台"></canvas>
+<canvas id="hud" aria-hidden="true"></canvas>
+
+<header class="top">
+  <a class="me" href="../">KY</a>
+  <div class="roster" id="roster"></div>
+  <span class="timer" id="timer">60</span>
+</header>
+<div id="tags"></div>
+<p class="toast" id="toast" role="status" aria-live="polite"></p>
+
+<section class="panel" id="pick">
+  <p class="plate">PLATE III</p>
+  <h1><span class="en">BRAWL</span>奶家人大乱斗</h1>
+  <p class="how">按住屏幕往后拉，松手冲出去。把别人撞下台，最后站着的赢。</p>
+  <div class="cards" id="cards"></div>
+  <button class="btn solid" id="go" type="button" disabled>选一个上台</button>
+</section>
+
+<section class="panel" id="end" hidden>
+  <p class="plate">RESULT</p>
+  <h2 id="end-title"></h2>
+  <ol class="log" id="end-log"></ol>
+  <div class="acts">
+    <button class="btn solid" id="again" type="button">再来一局</button>
+    <button class="btn" id="repick" type="button">换角色</button>
+    <a class="btn" href="../">回首页</a>
+  </div>
+</section>
+
+<script src="../lib/species.js?v=1"></script>
+<script type="module" src="brawl.js?v=1"></script>
+</body>
+</html>
