@@ -4,35 +4,47 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>奶家人大乱斗 · ky</title>
-<meta name="description" content="按住往后拉，松手冲出去。把别的奶家人撞下台，最后站着的赢。">
-<meta name="theme-color" content="#0a24ff">
+<meta name="description" content="按住走，点一下冲。把别的奶家人撞下台，最后站着的赢。">
+<meta name="theme-color" content="#bfe6ff">
 <link rel="icon" href="../naiwa/img/icon.png">
-<link rel="preload" href="../gacha/bsd-300.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="kuaile.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="modulepreload" href="../lib/three.js">
-<link rel="stylesheet" href="brawl.css?v=1">
+<link rel="stylesheet" href="brawl.css?v=3">
 </head>
 <body>
 <canvas id="gl" aria-label="擂台"></canvas>
 <canvas id="hud" aria-hidden="true"></canvas>
 
 <header class="top">
-  <a class="me" href="../">KY</a>
+  <a class="me" href="../" aria-label="回首页">←</a>
   <div class="roster" id="roster"></div>
-  <span class="timer" id="timer">60</span>
+  <span class="timer" id="timer"></span>
 </header>
 <div id="tags"></div>
 <p class="toast" id="toast" role="status" aria-live="polite"></p>
+<p class="skill" id="skill"></p>
 
 <section class="panel" id="pick">
-  <p class="plate">PLATE III</p>
-  <h1><span class="en">BRAWL</span>奶家人大乱斗</h1>
-  <p class="how">按住屏幕往后拉，松手冲出去。把别人撞下台，最后站着的赢。</p>
+  <h1>奶家人大乱斗</h1>
+  <p class="how">把别人撞出圈，最后站在台上的赢！</p>
   <div class="cards" id="cards"></div>
-  <button class="btn solid" id="go" type="button" disabled>选一个上台</button>
+  <div class="acts">
+    <button class="btn solid" id="go" type="button" disabled>先选一个</button>
+    <button class="btn" id="help" type="button">怎么玩</button>
+  </div>
+</section>
+
+<section class="panel" id="tut" hidden>
+  <h2>怎么玩</h2>
+  <ol class="steps">
+    <li><span class="ic">👆</span><b>按住屏幕</b>你的奶家人会往手指那边走。</li>
+    <li><span class="ic">💥</span><b>点一下</b>朝点的地方猛冲，把别人撞飞。冲完要歇一下。</li>
+    <li><span class="ic">⭕</span><b>别掉出圈</b>圈会越来越小，掉下去就输了。</li>
+  </ol>
+  <button class="btn solid" id="tut-ok" type="button">懂了，开打</button>
 </section>
 
 <section class="panel" id="end" hidden>
-  <p class="plate">RESULT</p>
   <h2 id="end-title"></h2>
   <ol class="log" id="end-log"></ol>
   <div class="acts">
@@ -43,6 +55,6 @@
 </section>
 
 <script src="../lib/species.js?v=1"></script>
-<script type="module" src="brawl.js?v=2"></script>
+<script type="module" src="brawl.js?v=4"></script>
 </body>
 </html>
