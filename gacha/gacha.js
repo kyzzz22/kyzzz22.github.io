@@ -558,7 +558,7 @@
     if (e.target.closest('[data-sheet]')) { openSheet(); return; }
     const cl = e.target.closest('[data-close]'); if (cl) cl.closest('dialog').close();
   });
-  $$('dialog').forEach((d) => { d.addEventListener('click', (e) => { if (e.target === d) d.close(); }); d.addEventListener('close', () => { viewer = null; }); });
+  $$('dialog').forEach((d) => { d.addEventListener('click', (e) => { if (e.target === d) d.close(); }); if (d.id === 'inspect') d.addEventListener('close', () => { viewer = null; }); });
 
   /* ======================= 时钟 ======================= */
   $('.clock').onclick = () => { preview = (preview + 1) % PREVIEW.length; renderAll(); click(400, 0.05); };
