@@ -48,7 +48,7 @@ function getShinySet() {
 const DESTINY = getDestinyKey();
 const SHINY = getShinySet();
 
-const DEFAULT_SAVE = { games: 0, wins: 0, kos: 0, streak: 0, bestStreak: 0, bestEndless: 0, bestMatchKos: 0, eggKos: 0, unlocked: [] };
+const DEFAULT_SAVE = { games: 0, wins: 0, kos: 0, streak: 0, bestStreak: 0, bestEndless: 0, bestMatchKos: 0, eggKos: 0, lossRun: 0, unlocked: [] };
 function loadSave() {
   try {
     const raw = JSON.parse(localStorage.getItem('ky-brawl'));
@@ -62,16 +62,16 @@ let save = loadSave();
 
 /* ======================= 10 位角色 ======================= */
 const ROSTER = {
-  naiwa:  { name: '奶蛙', w: '中', mass: 1.05, r: 0.62, dash: 1.02, walk: 1.0, skill: '站定 1 秒蓄出比心盾，挡下一次重撞并弹反（轻碰/蛋会破盾）。', lines: ['比心！', '不是青蛙！', '别挤我！'] },
-  naishi: { name: '奶屎', w: '重', mass: 1.65, r: 0.72, dash: 0.92, walk: 0.86, slide: 0.55, skill: '最重最稳，但冲刺惯性极大、刹车慢，冲太猛小心自己滑下去。', lines: ['推不动吧', '别过来', '我就站这'] },
-  sigma:  { name: '西格玛', w: '重', mass: 1.05, r: 0.66, dash: 1.02, walk: 1.0, skill: '原地站定 0.55 秒进入抱臂霸体，一走或一冲就会破防变回常重。', lines: ['还行', '无所谓', '……'] },
-  naifen: { name: '奶粉', w: '轻', mass: 0.88, r: 0.58, dash: 1.12, walk: 1.12, skill: '撞晕对手 1.3 秒（目标享 3 秒免疫防连控），专克蓄力和回场。', lines: ['烦死了', '离我远点', '谁在乎'] },
-  naiji:  { name: '奶鸡', w: '中', mass: 1.05, r: 0.60, dash: 1.0, walk: 1.0, skill: '边跑边下高弹奶蛋，自己冲刺撞蛋能把蛋当台球高速射出去砸人！', lines: ['又加班！', '吃我一蛋！', '累死了'] },
-  naidou: { name: '奶豆', w: '轻', mass: 0.85, r: 0.50, dash: 1.08, walk: 1.12, skill: '每重撞一次对手就长胖一圈（最多 5 层），体重和威力越来越恐怖。', lines: ['名单加一', '别小看我', '变大了！'] },
-  naigou: { name: '奶狗', w: '中', mass: 1.05, r: 0.62, dash: 1.16, walk: 1.1, dashCd: 0.56, lock: () => save.kos >= 5, lockText: () => `累计撞飞 ${Math.min(save.kos, 5)}/5 人解锁`, skill: '冲刺冷却极短，朝敌人方向冲刺还会额外加速狂奔！', lines: ['奶屎别跑！', '哈哈哈！', '找你玩！'] },
-  naidan: { name: '奶蛋', w: '重', mass: 1.55, r: 0.64, dash: 1.38, walk: 0.56, lock: () => save.wins >= 1, lockText: () => '经典模式拿 1 次第一名解锁', skill: '平时挪得很慢，但冲刺是超远距离轮椅炮弹，一撞成名！', lines: ['让一让', '轮椅加速', '躺赢'] },
-  naicha: { name: '奶茶', w: '中', mass: 1.0, r: 0.60, dash: 1.05, walk: 1.06, lock: () => save.bestMatchKos >= 2, lockText: () => `单局撞飞 ${Math.min(save.bestMatchKos, 2)}/2 人解锁`, skill: '冲刺在身后留下黏人全糖浆，踩到的对手减速且更易被击飞。', lines: ['好滴～', '加冰全糖', '下班啦'] },
-  naimao: { name: '奶猫', w: '轻', mass: 0.88, r: 0.58, dash: 1.24, walk: 1.12, lock: () => save.bestEndless >= 5 || save.kos >= 12, lockText: () => `车轮战 5 击飞或累计 ${Math.min(save.kos, 12)}/12 解锁`, skill: '2 秒不冲刺进入半透明潜行，破隐第一击触发强力暗影突袭！', lines: ['盯……', '哼', '偷袭'] },
+  naiwa:  { name: '奶蛙', short: '站一会儿长出爱心，挡一次', w: '中', mass: 1.05, r: 0.62, dash: 1.02, walk: 1.0, skill: '站着不动 1 秒会长出爱心，挡下一次撞击，还把对方弹回去。', lines: ['比心！', '不是青蛙！', '别挤我！'] },
+  naishi: { name: '奶屎', short: '最重，但刹不住', w: '重', mass: 1.65, r: 0.72, dash: 0.92, walk: 0.86, slide: 0.55, skill: '全场最重，很难被推动。但冲出去刹不住，小心自己滑下台。', lines: ['推不动吧', '别过来', '我就站这'] },
+  sigma:  { name: '西格玛', short: '站着不动就推不动', w: '重', mass: 1.05, r: 0.66, dash: 1.02, walk: 1.0, skill: '站着不动就会抱起手臂，谁也推不动。一走一冲就松开了。', lines: ['还行', '无所谓', '……'] },
+  naifen: { name: '奶粉', short: '撞到谁谁晕', w: '轻', mass: 0.88, r: 0.58, dash: 1.12, walk: 1.12, skill: '撞到谁，谁就晕一会儿：走得慢，也冲不了。', lines: ['烦死了', '离我远点', '谁在乎'] },
+  naiji:  { name: '奶鸡', short: '边跑边下蛋，蛋能踢', w: '中', mass: 1.05, r: 0.60, dash: 1.0, walk: 1.0, skill: '边跑边下蛋。朝蛋冲过去，能把蛋踢出去砸人。', lines: ['又加班！', '吃我一蛋！', '累死了'] },
+  naidou: { name: '奶豆', short: '撞一次胖一圈', w: '轻', mass: 0.85, r: 0.50, dash: 1.08, walk: 1.12, skill: '每次撞到人就胖一圈，最多胖五圈，越胖越能撞。', lines: ['名单加一', '别小看我', '变大了！'] },
+  naigou: { name: '奶狗', short: '冲得最勤', w: '中', mass: 1.05, r: 0.62, dash: 1.16, walk: 1.1, dashCd: 0.56, lock: () => save.kos >= 5, lockText: () => `累计撞飞 ${Math.min(save.kos, 5)}/5 人解锁`, skill: '歇得最短，可以一直冲。朝着人冲还会更快。', lines: ['奶屎别跑！', '哈哈哈！', '找你玩！'] },
+  naidan: { name: '奶蛋', short: '走得慢，冲得远', w: '重', mass: 1.55, r: 0.64, dash: 1.38, walk: 0.56, lock: () => save.wins >= 1, lockText: () => '经典模式拿 1 次第一名解锁', skill: '平时走得很慢，但冲起来像坐了轮椅炮弹，又远又猛。', lines: ['让一让', '轮椅加速', '躺赢'] },
+  naicha: { name: '奶茶', short: '冲过的地方黏脚', w: '中', mass: 1.0, r: 0.60, dash: 1.05, walk: 1.06, lock: () => save.bestMatchKos >= 2, lockText: () => `单局撞飞 ${Math.min(save.bestMatchKos, 2)}/2 人解锁`, skill: '冲过的地方会留下糖浆，别人踩到走不动，还更容易被撞飞。', lines: ['好滴～', '加冰全糖', '下班啦'] },
+  naimao: { name: '奶猫', short: '躲一会儿再偷袭', w: '轻', mass: 0.88, r: 0.58, dash: 1.24, walk: 1.12, lock: () => save.bestEndless >= 5 || save.kos >= 12, lockText: () => `车轮战 5 击飞或累计 ${Math.min(save.kos, 12)}/12 解锁`, skill: '两秒不冲就会变透明，这时候撞第一下特别疼。', lines: ['盯……', '哼', '偷袭'] },
 };
 const KEYS = Object.keys(ROSTER);
 const isUnlocked = (k) => !ROSTER[k].lock || save.unlocked.includes(k) || ROSTER[k].lock();
@@ -87,6 +87,23 @@ function syncUnlocks() {
   return newly;
 }
 syncUnlocks();
+
+/* ======================= 规则分批出现，电脑慢慢变强 ======================= */
+// 0：只有走、冲、撞；1：加击飞值、背刺、道具；2：加拼刀和场地事件
+const LV_AT = [0, 2, 4];
+const levelOf = (games) => (games >= LV_AT[2] ? 2 : games >= LV_AT[1] ? 1 : 0);
+const LV_NEWS = {
+  1: ['⚠️ <b>小心冲过头</b>：之后自己冲太猛也会掉下台', '💢 <b>击飞值</b>：挨撞会涨，越高飞得越远', '💥 <b>背刺</b>：从背后撞更疼', '🍼 <b>道具</b>：台边会冒出来，碰到就吃'],
+  2: ['⚡ <b>拼刀</b>：两个人同时冲，谁也不吃亏', '🌀 <b>场地事件</b>：牛奶打滑、下蛋雨、台面倾斜'],
+};
+let lv = levelOf(save.games), ai = null;
+function setDifficulty() {
+  lv = levelOf(save.games);
+  // 0 最弱，1 最强：打得多、赢得多就变强，连输就放水
+  const k = clamp(save.games * 0.03 + save.wins * 0.12 - save.lossRun * 0.12, 0, 1);
+  ai = { k, think: [lerp(1.1, 0.55, k), lerp(2.2, 1.3, k)], p: lerp(0.24, 0.52, k), aim: lerp(0.6, 0.32, k), cd: lerp(2.0, 1.1, k), walk: lerp(0.58, 0.76, k), guard: lerp(6, 2.5, k), meBias: lerp(0.35, 1, k) };
+}
+setDifficulty();
 
 /* ======================= 场景 ======================= */
 const gl = $('#gl'), hud = $('#hud'), hg = hud.getContext('2d');
@@ -157,6 +174,7 @@ const boing = (v = 0.12) => { beep(260, 0.12, v, 'triangle'); setTimeout(() => b
 let mode = 'classic'; // 'classic' | 'endless'
 let F = [], eggs = [], puddles = [], pickups = [], ringFxs = [];
 let T = 0, arenaR = R0, state = 'pick', me = null, outOrder = [], endAt = 0, startAt = 0;
+let matchId = 0, pending = 0, downs = 0;
 let hitStop = 0, warned = false, timers = [], nextPickupAt = 8, nextEventAt = 15, activeEvent = null;
 let matchStats = { clashes: 0, backstabs: 0, eggKos: 0, pickups: 0, endlessKos: 0, wave: 1 };
 let spawnQueue = [];
@@ -191,7 +209,7 @@ async function makeFighter(key, x, z, isMe, opts = {}) {
     key, c, m, tag, isMe, isBoss, shiny: isMe && SHINY.has(key),
     x, z, vx: 0, vz: 0, y: opts.dropY || 0, vy: 0,
     r: c.r * baseSize, mass: c.mass * (isBoss ? 1.25 : 1), size: baseSize, baseSize,
-    alive: true, dmg: 0, cool: 0, dashT: -9,
+    alive: true, dmg: 0, cool: 0, dashT: -9, knockT: -9,
     standT: 0, shieldAt: -9, shield: key === 'naiwa', braced: false,
     rev: -9, stunImm: -9, eggT: 2.2 + Math.random() * 1.5, stacks: 0,
     stealth: false, lastDashEnd: 0, puddleCd: 0,
@@ -287,7 +305,9 @@ function massOf(f) {
   if (dashing(f)) m *= 1.55;
   return m;
 }
-const kbScale = (f) => f.egg ? 1.35 : (1 + Math.min(f.dmg, 240) / 115) * (inSyrup(f) ? 1.25 : 1);
+const hurt = (f, n) => { if (lv >= 1) f.dmg = Math.min(300, f.dmg + n); };
+// 新手期没有击飞值，用固定倍数代替：对手好撞一点，自己稳一点
+const kbScale = (f) => f.egg ? 1.35 : lv === 0 ? (f.isMe ? 0.68 : 1.4) : (1 + Math.min(f.dmg, 240) / 115) * (inSyrup(f) ? 1.25 : 1) * (f.isMe ? lerp(0.72, 0.92, ai.k) : 0.92);
 
 function dash(f, dx, dz) {
   if (f.cool > 0 || !f.alive || T < f.rev) return false;
@@ -304,7 +324,7 @@ function dash(f, dx, dz) {
   f.vx = ux * DASH * mult; f.vz = uz * DASH * mult;
   f.dashT = T; f.standT = 0; f.braced = false;
   const baseCd = f.c.dashCd || (f.isMe ? 0.72 : 1.35);
-  f.cool = f.buff === 'turbo' ? 0.22 : (f.isMe ? baseCd : Math.max(baseCd, 1.1));
+  f.cool = f.buff === 'turbo' ? (f.isMe ? 0.22 : 0.5) : (f.isMe ? baseCd : Math.max(baseCd, ai.cd));
   if (f.key === 'naicha') f.puddleCd = 0.02;
   if (f.isMe) beep(520, 0.09, 0.1, 'triangle');
   return true;
@@ -317,9 +337,9 @@ function walk(f, dx, dz, dt, k = 1) {
   const max = WALK * (f.c.walk || 1) * k * slow;
   const along = f.vx * ux + f.vz * uz;
   if (along < max) { const a = Math.min(22 * dt, max - along); f.vx += ux * a; f.vz += uz * a; }
-  // 自己走不会出圈（牛奶打滑或高击飞失控时仍会被动滑出去）
+  // 自己走不会出圈，只有被撞飞或冲过头才会掉下去
   const d = Math.hypot(f.x, f.z);
-  if (d > arenaR - 0.52 && d > 0 && activeEvent?.type !== 'milk') {
+  if (d > arenaR - 0.52 && d > 0) {
     const nx = f.x / d, nz = f.z / d, out = f.vx * nx + f.vz * nz;
     if (out > 0 && out < WALK * 1.15) { f.vx -= nx * out; f.vz -= nz * out; }
   }
@@ -356,7 +376,7 @@ function collide(a, b) {
   if (a.egg || b.egg) e = 1.65;
 
   const dashA = dashing(a), dashB = dashing(b);
-  const clash = dashA && dashB && vn < -4;
+  const clash = lv >= 2 && dashA && dashB && vn < -4;
   if (clash) { ma = mb = 1; e = 1.35; }
   else if (dashA || dashB) e = 1.38;
 
@@ -372,6 +392,10 @@ function collide(a, b) {
     else { mb = 8; e = 1.55; shielded = true; say(b, '❤ 比心弹反！'); beep(1100, 0.14, 0.1); }
   }
 
+  // 只有冲撞、踢蛋、弹反才算“撞飞”；走路挤来挤去不会把人推下台
+  const ram = dashA || dashB || shielded || a.egg || b.egg || T - a.knockT < 0.5 || T - b.knockT < 0.5;
+  if (!ram) e = 0;
+  else if (vn < -2.2) { if (!dashA) a.knockT = T; if (!dashB) b.knockT = T; }
   const ia = 1 / ma, ib = 1 / mb, o = (m - d) / (ia + ib);
   a.x -= nx * o * ia; a.z -= nz * o * ia; b.x += nx * o * ib; b.z += nz * o * ib;
   if (vn >= 0) return;
@@ -384,11 +408,11 @@ function collide(a, b) {
   if (!clash && !a.egg && !b.egg) {
     if (dashA && !dashB) {
       const dot = nx * Math.sin(b.face) + nz * Math.cos(b.face);
-      if (dot > 0.42) { mulB *= 1.35; backB = true; }
+      if (lv >= 1 && dot > 0.42) { mulB *= 1.35; backB = true; }
       if (a.stealth) { a.stealth = false; mulB *= 1.55; ambB = true; }
     } else if (dashB && !dashA) {
       const dot = -nx * Math.sin(a.face) + -nz * Math.cos(a.face);
-      if (dot > 0.42) { mulA *= 1.35; backA = true; }
+      if (lv >= 1 && dot > 0.42) { mulA *= 1.35; backA = true; }
       if (b.stealth) { b.stealth = false; mulA *= 1.55; ambA = true; }
     }
   }
@@ -398,10 +422,10 @@ function collide(a, b) {
   b.vx += dvB * nx; b.vz += dvB * nz;
 
   const hard = -vn;
-  if (hard > 2.2) {
+  if (ram && hard > 2.2) {
     a.squash = b.squash = T;
     if (clash) {
-      a.dmg = Math.min(300, a.dmg + 8); b.dmg = Math.min(300, b.dmg + 8);
+      hurt(a, 8); hurt(b, 8);
       hitStop = 0.055; shake = 0.32;
       if (a.isMe || b.isMe) matchStats.clashes++;
       stamp({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, '⚡ 拼刀！', 'gold');
@@ -413,8 +437,8 @@ function collide(a, b) {
         b.lastHit = a; b.lastHitT = T; b.lastHitViaEgg = false;
         const dmgToB = Math.round(baseDmg * (dashA ? 1.25 : 0.7) * (b.braced ? 0.55 : 1) + (backB ? 8 : 0) + (ambB ? 14 : 0));
         const dmgToA = Math.round(baseDmg * (dashB ? 1.25 : 0.7) * (a.braced ? 0.55 : 1) + (backA ? 8 : 0) + (ambA ? 14 : 0));
-        if (!shielded || mb < 4) b.dmg = Math.min(300, b.dmg + dmgToB);
-        if (!shielded || ma < 4) a.dmg = Math.min(300, a.dmg + dmgToA);
+        if (!shielded || mb < 4) hurt(b, dmgToB);
+        if (!shielded || ma < 4) hurt(a, dmgToA);
         if (dashA && hard > 4.2) growNaidou(a);
         if (dashB && hard > 4.2) growNaidou(b);
         if (ambB) stamp(b, '🐾 暗影突袭！', 'gold');
@@ -424,12 +448,12 @@ function collide(a, b) {
       } else if (a.egg && !b.egg) {
         const src = a.lastHit || a.owner;
         if (src && src !== b) { b.lastHit = src; b.lastHitT = T; b.lastHitViaEgg = true; }
-        b.dmg = Math.min(300, b.dmg + (a.big ? 20 : 14));
+        hurt(b, (a.big ? 20 : 14));
         a.lastHit = b;
       } else if (b.egg && !a.egg) {
         const src = b.lastHit || b.owner;
         if (src && src !== a) { a.lastHit = src; a.lastHitT = T; a.lastHitViaEgg = true; }
-        a.dmg = Math.min(300, a.dmg + (b.big ? 20 : 14));
+        hurt(a, (b.big ? 20 : 14));
         b.lastHit = a;
       }
       // 奶粉眩晕（带 3 秒眩晕免疫防连控）
@@ -462,8 +486,8 @@ function collectPickup(f, pk) {
       const dx = o.x - f.x, dz = o.z - f.z, d = Math.hypot(dx, dz) || 0.01;
       if (d < 3.4) {
         const p = (1 - d / 3.4) * 9.5 * kbScale(o) / massOf(o);
-        o.vx += dx / d * p; o.vz += dz / d * p;
-        o.dmg = Math.min(300, o.dmg + 16);
+        o.vx += dx / d * p; o.vz += dz / d * p; o.knockT = T;
+        hurt(o, 16);
         o.lastHit = f; o.lastHitT = T; o.lastHitViaEgg = false; o.squash = T;
       }
     }
@@ -482,8 +506,8 @@ function step(dt) {
   }
   // 场地道具与随机事件
   if (state === 'play') {
-    if (g > nextPickupAt) { nextPickupAt = g + rand(9, 13); spawnPickup(); }
-    if (g > nextEventAt && !activeEvent) { nextEventAt = g + rand(17, 22); triggerEvent(); }
+    if (lv >= 1 && g > nextPickupAt) { nextPickupAt = g + rand(9, 13); spawnPickup(); }
+    if (lv >= 2 && g > nextEventAt && !activeEvent) { nextEventAt = g + rand(17, 22); triggerEvent(); }
     if (activeEvent && T > activeEvent.endAt) {
       activeEvent = null; stage.rotation.set(0, 0, 0); topMat.color.setHex(0xffffff);
       $('#event-bar').textContent = '';
@@ -509,6 +533,11 @@ function step(dt) {
     const baseDamp = f.egg ? 1.15 : dashing(f) ? 0.85 : activeEvent?.type === 'milk' ? 1.05 : 3.2 * (f.c.slide || 1);
     const damp = Math.exp(-baseDamp * dt); f.vx *= damp; f.vz *= damp;
     f.x += f.vx * dt; f.z += f.vz * dt;
+    // 没被撞、也没在冲的时候，站在台边不会掉；前两局玩家自己冲也不会冲出去
+    if (!f.egg && T - f.knockT > 1.1 && (T - f.dashT > 0.8 || (lv === 0 && f.isMe))) {
+      const d = Math.hypot(f.x, f.z), lim = arenaR - 0.3;
+      if (d > lim) { const nx = f.x / d, nz = f.z / d, out = f.vx * nx + f.vz * nz; f.x = nx * lim; f.z = nz * lim; if (out > 0) { f.vx -= nx * out; f.vz -= nz * out; } }
+    }
 
     if (!f.egg) {
       f.cool = Math.max(0, f.cool - dt);
@@ -586,17 +615,19 @@ function knockOut(f) {
   beep(700, 0.22, 0.1); setTimeout(() => beep(350, 0.28, 0.1), 110);
 
   if (mode === 'endless' && !f.isMe && state === 'play') {
-    matchStats.endlessKos++;
-    if (f.isBoss && me?.alive) {
+    downs++;
+    const mine = killer === me;
+    if (mine) matchStats.endlessKos++;
+    if (f.isBoss && mine && me?.alive && lv >= 1) {
       me.dmg = Math.max(0, me.dmg - 25);
       toast('击退 Boss！回血 -25%', 1400, true);
     }
-    const wantFoes = matchStats.endlessKos >= 3 ? 3 : 2;
-    let activeFoes = F.filter((o) => !o.isMe && o.alive).length + spawnQueue.length;
+    const wantFoes = downs >= 4 ? 3 : 2;
+    let activeFoes = F.filter((o) => !o.isMe && o.alive).length + spawnQueue.length + pending;
     let delay = 1.0;
     while (activeFoes < wantFoes) {
       activeFoes++;
-      const nextWave = matchStats.endlessKos + (activeFoes - 1);
+      const nextWave = downs + (activeFoes - 1);
       matchStats.wave = Math.max(matchStats.wave, nextWave);
       spawnQueue.push({ at: T + delay, isBoss: nextWave % 3 === 0 });
       delay += 0.6;
@@ -608,8 +639,11 @@ function knockOut(f) {
 async function spawnChallenger(isBoss) {
   const pool = KEYS.filter((k) => k !== pick);
   const k = pool[Math.floor(Math.random() * pool.length)];
-  const a = rand(0, Math.PI * 2), d = rand(1.0, 2.2);
+  const a = rand(0, Math.PI * 2), d = rand(1.0, 2.2), id = matchId;
+  pending++;
   const nf = await makeFighter(k, Math.cos(a) * d, Math.sin(a) * d, false, { isBoss, dropY: 4.5 });
+  if (id !== matchId) { scene.remove(nf.m); nf.tag.remove(); return; }
+  pending--;
   if (state !== 'play') { scene.remove(nf.m); nf.tag.remove(); return; }
   F.push(nf);
   if (isBoss) toast(`👑 强化 Boss「${nf.c.name}」空降！`, 1800, true);
@@ -622,7 +656,7 @@ function think(f, dt) {
   const edge = arenaR - Math.hypot(f.x, f.z);
   f.think -= dt;
   if (f.think <= 0) {
-    f.think = rand(0.55, 1.35);
+    f.think = rand(...ai.think);
     const foes = F.filter((o) => o !== f && o.alive);
     if (f.aiType === 'opportunist' && foes.length) {
       f.goal = [...foes].sort((a, b) => Math.hypot(b.x, b.z) - Math.hypot(a.x, a.z))[0];
@@ -637,11 +671,13 @@ function think(f, dt) {
     if ((f.key === 'sigma' || (f.key === 'naiwa' && !f.shield)) && edge > 1.4 && Math.random() < 0.25) {
       f.holdPos = T + 0.9;
     }
+    // 新手期少盯着玩家打
+    if (f.goal?.isMe && Math.random() > ai.meBias) f.goal = foes.find((o) => !o.isMe) || (mode === 'endless' || foes.length === 1 ? f.goal : null);
     const o = f.goal;
-    if (o && f.cool <= 0 && T - startAt > 2.2) {
+    if (o && f.cool <= 0 && T - startAt > ai.guard) {
       const dx = o.x - f.x, dz = o.z - f.z, dd = Math.hypot(dx, dz);
-      if (dd < 2.9 && Math.random() < (f.isBoss ? 0.72 : 0.52)) {
-        const ang = Math.atan2(dz, dx) + rand(-0.35, 0.35);
+      if (dd < 2.9 && Math.random() < ai.p + (f.isBoss ? 0.15 : 0)) {
+        const ang = Math.atan2(dz, dx) + rand(-ai.aim, ai.aim);
         dash(f, Math.cos(ang), Math.sin(ang));
       }
     }
@@ -652,7 +688,7 @@ function think(f, dt) {
   else if (f.aiType === 'greedy' && pickups.length) { tx = pickups[0].x - f.x; tz = pickups[0].z - f.z; }
   else if (f.goal?.alive) { tx = f.goal.x - f.x; tz = f.goal.z - f.z; }
   else { tx = f.wander[0] - f.x; tz = f.wander[1] - f.z; }
-  if (!dashing(f)) walk(f, tx, tz, dt, f.isBoss ? 0.84 : 0.74);
+  if (!dashing(f)) walk(f, tx, tz, dt, ai.walk + (f.isBoss ? 0.08 : 0));
 }
 
 /* ======================= 操作：按住走，点一下冲 ======================= */
@@ -715,12 +751,12 @@ const pctCls = (d) => d >= 110 ? 'hot' : d >= 60 ? 'mid' : '';
 function updateRoster() {
   if (mode === 'endless') {
     const meDmg = me ? Math.round(me.dmg) : 0;
-    $('#roster').innerHTML = `<span class="me">你 ${me?.c.name || ''} <em class="${pctCls(meDmg)}">${meDmg}%</em></span><span>🔥 已撞飞 ${matchStats.endlessKos}</span><span>🏆 纪录 ${Math.max(save.bestEndless, matchStats.endlessKos)}</span>`;
+    $('#roster').innerHTML = `<span class="me">你 ${me?.c.name || ''} ${lv ? `<em class="${pctCls(meDmg)}">${meDmg}%</em>` : ''}</span><span>🔥 已撞飞 ${matchStats.endlessKos}</span><span>🏆 纪录 ${Math.max(save.bestEndless, matchStats.endlessKos)}</span>`;
     return;
   }
   $('#roster').innerHTML = F.map((f) => {
     const d = Math.round(f.dmg);
-    return `<span class="${f.isMe ? 'me' : ''}${f.alive ? '' : ' out'}">${f.isMe ? '你 ' : ''}${f.c.name}<em class="${pctCls(d)}">${d}%</em></span>`;
+    return `<span class="${f.isMe ? 'me' : ''}${f.alive ? '' : ' out'}">${f.isMe ? '你 ' : ''}${f.c.name}${lv ? `<em class="${pctCls(d)}">${d}%</em>` : ''}</span>`;
   }).join('');
 }
 const lerpAngle = (a, b, t) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * t; };
@@ -808,7 +844,7 @@ function draw() {
     const d = Math.round(f.dmg);
     f.tag.style.display = ''; f.tag.style.left = x + 'px'; f.tag.style.top = y + 'px';
     const head = f.isMe ? '<b>你</b>' : f.isBoss ? '<b>👑 Boss</b>' : '';
-    const html = `${head}<span class="pct ${pctCls(d)}">${d}%</span>${st ? `<i>${st}</i>` : ''}`;
+    const html = `${head}${lv ? `<span class="pct ${pctCls(d)}">${d}%</span>` : ''}${st ? `<i>${st}</i>` : ''}`;
     if (f.tag._h !== html) { f.tag.innerHTML = html; f.tag._h = html; }
   }
 }
@@ -816,6 +852,7 @@ function draw() {
 /* ======================= 选人 / 结算 / 存档流程 ======================= */
 let pick = null;
 function renderStats() {
+  $('#stats-bar').hidden = !save.games;
   const parts = [
     `胜场 ${save.wins}`,
     `总击飞 ${save.kos}`,
@@ -825,6 +862,10 @@ function renderStats() {
   if (DESTINY && ROSTER[DESTINY]) parts.push(`🧬 鉴定本命：${ROSTER[DESTINY].name}`);
   $('#stats-bar').innerHTML = parts.map((p) => `<span>${p}</span>`).join('');
 }
+function showPick() {
+  $('#go').disabled = false; $('#go').textContent = `用${ROSTER[pick].name}开打`;
+  $('#pick-skill').textContent = ROSTER[pick].skill;
+}
 function buildCards() {
   renderStats();
   $('#cards').innerHTML = KEYS.map((k) => {
@@ -832,8 +873,7 @@ function buildCards() {
     const badges = [];
     if (DESTINY === k) badges.push('<span class="badge destiny">🧬 本命</span>');
     if (SHINY.has(k)) badges.push('<span class="badge shiny">✨ 闪卡</span>');
-    const lockHtml = open ? '' : `<p class="lock-tip">🔒 ${c.lockText()}</p>`;
-    return `<button class="card${open ? '' : ' locked'}" type="button" data-k="${k}" aria-pressed="${pick === k}" ${open ? '' : 'aria-disabled="true"'}><span class="w">${c.w}</span>${badges.length ? `<span class="badges">${badges.join('')}</span>` : ''}<img src="../naiwa/img/${k}-s.webp" alt=""><b>${c.name}</b><p>${c.skill}</p>${lockHtml}</button>`;
+    return `<button class="card${open ? '' : ' locked'}" type="button" data-k="${k}" aria-pressed="${pick === k}" ${open ? '' : 'aria-disabled="true"'}><span class="w">${c.w}</span>${badges.length ? `<span class="badges">${badges.join('')}</span>` : ''}<img src="../naiwa/img/${k}-s.webp" alt=""><b>${c.name}</b><p>${open ? c.short : `🔒 ${c.lockText()}`}</p></button>`;
   }).join('');
   $('#cards').onclick = (e) => {
     const b = e.target.closest('.card'); if (!b) return;
@@ -841,9 +881,11 @@ function buildCards() {
     if (!isUnlocked(k)) { toast(`🔒 ${ROSTER[k].lockText()}`, 1500, true); beep(240, 0.1, 0.08); return; }
     pick = k; beep(700, 0.05, 0.07);
     document.querySelectorAll('.card').forEach((c) => c.setAttribute('aria-pressed', c === b));
-    $('#go').disabled = false; $('#go').textContent = `用${ROSTER[pick].name}开打`;
+    showPick();
   };
-  if (pick && isUnlocked(pick)) { $('#go').disabled = false; $('#go').textContent = `用${ROSTER[pick].name}开打`; }
+  if (!pick) pick = DESTINY && ROSTER[DESTINY] && isUnlocked(DESTINY) ? DESTINY : 'naiwa';
+  document.querySelectorAll('.card').forEach((c) => c.setAttribute('aria-pressed', c.dataset.k === pick));
+  showPick();
 }
 
 document.querySelectorAll('.mode-btn').forEach((btn) => {
@@ -864,6 +906,7 @@ function go() {
 async function startMatch() {
   $('#pick').hidden = true; $('#end').hidden = true; $('#tut').hidden = true;
   clearFighters(); outOrder = []; endAt = 0; warned = false; state = 'load';
+  matchId++; pending = 0; downs = 0; setDifficulty();
   matchStats = { clashes: 0, backstabs: 0, eggKos: 0, pickups: 0, endlessKos: 0, wave: 1 };
   nextPickupAt = 7.5; nextEventAt = 15;
   $('#timer').textContent = ''; toast('准备……', 4000, true);
@@ -874,14 +917,15 @@ async function startMatch() {
   const spots = mode === 'endless' ? [[0, 2.5], [-2.2, -1.6], [2.2, -1.6]] : [[0, 2.6], [-2.6, 0], [0, -2.6], [2.6, 0]];
   F = await Promise.all(keysList.map((k, i) => makeFighter(k, spots[i][0], spots[i][1], i === 0)));
   me = F[0]; updateRoster();
-  $('#skill').textContent = `${me.c.name}${me.shiny ? ' ✨' : ''}：${me.c.skill}`;
+  $('#skill').textContent = `${me.c.name}${me.shiny ? ' ✨' : ''}：${me.c.short}`;
   T = 0; startAt = 0; arenaR = mode === 'endless' ? 4.3 : R0; state = 'count';
   for (const [i, s] of ['3', '2', '1', '开打！'].entries()) addTimer(() => { toast(s, 700); beep(i < 3 ? 520 : 880, 0.12, 0.1); }, i * 620);
-  addTimer(() => { state = 'play'; startAt = T; toast(mode === 'endless' ? '守住擂台！每 3 波出 Boss' : '按住走，点一下冲，抢台边奶瓶！', 2500, true); }, 1860);
+  addTimer(() => { state = 'play'; startAt = T; toast(mode === 'endless' ? '守住擂台！每 3 波出 Boss' : '按住走，点一下冲', 2500, true); }, 1860);
 }
 
 function finish() {
   state = 'end'; mark.visible = false; $('#event-bar').textContent = '';
+  const lvBefore = levelOf(save.games);
   save.games++;
   const myKos = mode === 'endless' ? matchStats.endlessKos : me.kos;
   save.kos += myKos;
@@ -904,8 +948,8 @@ function finish() {
   } else {
     const alive = F.filter((f) => f.alive), order = [...alive, ...outOrder.map((o) => o.f).reverse()];
     const rank = order.indexOf(me) + 1;
-    if (rank === 1) { save.wins++; save.streak++; save.bestStreak = Math.max(save.bestStreak, save.streak); }
-    else save.streak = 0;
+    if (rank === 1) { save.wins++; save.streak++; save.bestStreak = Math.max(save.bestStreak, save.streak); save.lossRun = 0; }
+    else { save.streak = 0; save.lossRun = Math.min(5, save.lossRun + 1); }
     $('#end-title').textContent = rank === 1 ? `🎉 ${me.c.name}赢了！${save.streak >= 2 ? `（${save.streak} 连胜！）` : ''}` : `第 ${rank} 名，再来一把？`;
     if (rank === 1 && me.kos >= 3) honors.push('👑 一穿三');
     else if (rank === 1 && me.dmg >= 100) honors.push('❤️‍🔥 丝血反杀');
@@ -931,6 +975,9 @@ function finish() {
     ub.hidden = false;
     ub.innerHTML = `<b>🔓 解锁新奶家人！</b>${newly.map((k) => `${ROSTER[k].name}（${ROSTER[k].skill}）`).join('<br>')}`;
   } else ub.hidden = true;
+  const lvNow = levelOf(save.games), nb = $('#end-news');
+  nb.hidden = lvNow === lvBefore;
+  if (lvNow !== lvBefore) nb.innerHTML = `<strong>下一局有新东西</strong>${LV_NEWS[lvNow].map((x) => `<span>${x}</span>`).join('')}`;
 
   $('#end').hidden = false; $('#skill').textContent = '';
 }

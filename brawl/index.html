@@ -4,12 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>奶家人大乱斗 · ky</title>
-<meta name="description" content="按住走，点一下冲。叠高击飞值，抢奶瓶道具，把别的奶家人撞下台！">
+<meta name="description" content="按住走，点一下冲。把别的奶家人撞下台，最后站着的赢。">
 <meta name="theme-color" content="#bfe6ff">
 <link rel="icon" href="../naiwa/img/icon.png">
-<link rel="preload" href="kuaile.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="kuaile.woff2?v=2" as="font" type="font/woff2" crossorigin>
 <link rel="modulepreload" href="../lib/three.js">
-<link rel="stylesheet" href="brawl.css?v=4">
+<link rel="stylesheet" href="brawl.css?v=5">
 </head>
 <body>
 <canvas id="gl" aria-label="擂台"></canvas>
@@ -27,14 +27,15 @@
 
 <section class="panel" id="pick">
   <h1>奶家人大乱斗</h1>
-  <p class="how">叠高击飞值，抢奶瓶 Buff，把别人撞出圈！</p>
+  <p class="how">把别人撞出圈，最后站在台上的赢！</p>
   <div class="mode-bar" role="group" aria-label="游戏模式">
     <button class="mode-btn" type="button" data-mode="classic" aria-pressed="true">经典 4 人局</button>
     <button class="mode-btn" type="button" data-mode="endless" aria-pressed="false">无尽车轮战</button>
   </div>
   <div class="stats-bar" id="stats-bar"></div>
   <div class="cards" id="cards"></div>
-  <div class="acts">
+  <div class="acts dock">
+    <p id="pick-skill" aria-live="polite"></p>
     <button class="btn solid" id="go" type="button" disabled>先选一个</button>
     <button class="btn" id="help" type="button">怎么玩</button>
   </div>
@@ -43,11 +44,11 @@
 <section class="panel" id="tut" hidden>
   <h2>怎么玩</h2>
   <ol class="steps">
-    <li><span class="ic">👆</span><b>按住走 · 点一下冲</b>按住屏幕朝手指移动，轻点一下向该方向猛冲（电脑支持 WASD + 空格）。</li>
-    <li><span class="ic">💢</span><b>叠高击飞值 %</b>挨重撞会涨百分比，数值越高越容易飞！绕后撞击触发<b>背刺暴击</b>，对撞会<b>拼刀</b>。</li>
-    <li><span class="ic">🍼</span><b>抢奶瓶 · 防事件</b>台边定时刷巨化牛奶、无限连冲、震波，还会随机触发牛奶打滑、巨蛋雨、重力倾斜！</li>
-    <li><span class="ic">🏆</span><b>解锁全部 10 位奶家人</b>打胜场、撞飞对手或打无尽车轮战可解锁新角色，还会联动你的物种鉴定本命与扭蛋闪卡。</li>
+    <li><span class="ic">👆</span><div><b>按住屏幕</b>奶家人往手指那边走。</div></li>
+    <li><span class="ic">💥</span><div><b>点一下</b>朝那里猛冲，撞飞别人。</div></li>
+    <li><span class="ic">⭕</span><div><b>别掉下去</b>圈会越来越小，掉下台就输了。</div></li>
   </ol>
+  <p class="keys">电脑也可以用 WASD 走，空格冲。</p>
   <button class="btn solid" id="tut-ok" type="button">懂了，开打</button>
 </section>
 
@@ -55,6 +56,7 @@
   <h2 id="end-title"></h2>
   <div class="honors" id="end-honors"></div>
   <div class="unlock-box" id="end-unlock" hidden></div>
+  <div class="news" id="end-news" hidden></div>
   <ol class="log" id="end-log"></ol>
   <div class="acts">
     <button class="btn solid" id="again" type="button">再来一局</button>
@@ -64,6 +66,6 @@
 </section>
 
 <script src="../lib/species.js?v=1"></script>
-<script type="module" src="brawl.js?v=7"></script>
+<script type="module" src="brawl.js?v=8"></script>
 </body>
 </html>
