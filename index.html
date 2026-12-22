@@ -4,12 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ky 的奶蛙宇宙</title>
-<meta name="description" content="ky 做着玩的一些东西：命运扭蛋机、奶蛙大学入学物种鉴定、情绪词宇宙。">
+<meta name="description" content="ky 做着玩的一些东西：命运扭蛋机、奶蛙大学入学物种鉴定、情绪词宇宙、奶家人大乱斗。">
 <meta name="theme-color" content="#0a24ff">
 <link rel="icon" href="naiwa/img/icon.png">
 <link rel="preload" href="gacha/bsd-300.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="modulepreload" href="lib/three.js">
-<link rel="stylesheet" href="home.css?v=5">
+<link rel="stylesheet" href="home.css?v=6">
 </head>
 <body>
 <canvas id="bg" aria-hidden="true"></canvas>
@@ -29,83 +29,78 @@
     <p class="cue" aria-hidden="true">往下滑</p>
   </section>
 
-  <section class="hall" id="gacha">
+  <section class="hall" id="gacha"><div class="pin">
     <span class="ghost" aria-hidden="true">01</span>
-    <div class="art">
-      <a class="vitrine" href="gacha/" aria-label="去命运扭蛋机"><span class="glass" data-src="gacha/?embed=1"></span></a>
-      <div class="slot side" data-model="naiji" data-face="-0.6"></div>
-    </div>
+    <a class="vitrine" href="gacha/" aria-label="去命运扭蛋机"><span class="glass" data-src="gacha/?embed=1"></span></a>
+    <div class="slot hen" data-model="naiji" data-face="-0.35"></div>
     <div class="text">
       <p class="no">No.1</p>
       <h2><span class="en">AMOR FATI</span>命运扭蛋机</h2>
       <p>拧一下把手，掉出来什么都是命。里面有二十件收藏，看你今天能遇见几件。</p>
       <a class="btn" href="gacha/">去拧一下</a>
     </div>
-  </section>
+  </div></section>
 
-  <section class="hall flip" id="naiwa">
-    <span class="ghost" aria-hidden="true">02</span>
-    <div class="art">
-      <div class="queue">
-        <div class="slot q" data-model="naigou" data-queue></div>
-        <div class="slot q" data-model="naishu" data-queue></div>
-        <div class="slot q" data-model="xiaonaiwa" data-queue></div>
-        <div class="slot q" data-model="naitu" data-queue></div>
-        <div class="slot q" data-model="naimao" data-queue></div>
-      </div>
-      <p class="caption">排队等鉴定的奶家人。点一下，它会跳，还会短暂地活过来。</p>
-    </div>
-    <div class="text">
+  <section class="hall" id="naiwa"><div class="pin">
+    <div class="text head">
       <p class="no">No.2</p>
       <h2><span class="en">SPECIES TEST</span>奶蛙大学入学物种鉴定</h2>
+    </div>
+    <div class="text foot">
       <p>16 道日常小题，测出你体内流着哪位奶家人的血。测完有一张鉴定书，可以发给朋友。</p>
       <a class="btn" href="naiwa/">开始鉴定</a>
     </div>
-  </section>
-
-  <section class="hall" id="vad">
-    <span class="ghost" aria-hidden="true">03</span>
-    <div class="art">
-      <canvas class="orb" aria-label="可以拖动旋转的情绪词球"></canvas>
-      <div class="slot fish" data-model="naiyu" data-swim data-label="none"></div>
-      <p class="caption">拖动可以转。词的位置是示意，不是真实数据。</p>
+    <div class="queue">
+      <div class="slot q" data-model="naigou" data-queue></div>
+      <div class="slot q" data-model="naishu" data-queue></div>
+      <div class="slot q" data-model="xiaonaiwa" data-queue></div>
+      <div class="slot q" data-model="naitu" data-queue></div>
+      <div class="slot q" data-model="naimao" data-queue></div>
     </div>
+  </div></section>
+
+  <section class="hall" id="vad"><div class="pin">
+    <canvas class="orb" aria-label="可以拖动旋转的情绪词球"></canvas>
+    <div class="slot fish" data-model="naiyu" data-swim data-label="none"></div>
     <div class="text">
       <p class="no">No.3</p>
       <h2><span class="en">VAD</span>情绪词宇宙</h2>
-      <p>每个情绪词都有三个坐标：愉不愉快、激不激动、能不能掌控。转一转，看看“平静”和“焦虑”隔得有多远。</p>
+      <p>每个情绪词都有三个坐标：愉不愉快、激不激动、能不能掌控。拖着转一转，看看“平静”和“焦虑”隔得有多远。</p>
       <a class="btn" href="vad/">进去转转</a>
+      <p class="small">这里词的位置是示意，不是真实数据。</p>
     </div>
-  </section>
+  </div></section>
 
-  <section class="hall flip" id="day">
-    <span class="ghost" aria-hidden="true">04</span>
-    <div class="art">
-      <canvas class="ecg" aria-label="一条假装的心跳线"></canvas>
-      <div class="slot side" data-model="sigma" data-face="0.5"></div>
-      <p class="caption"><span id="bpm">72</span> 次每分钟。鼠标放上来，它会紧张。</p>
-    </div>
-    <div class="text">
+  <section class="hall" id="day"><div class="pin">
+    <div class="text head">
       <p class="no">No.4</p>
       <h2><span class="en">DAYTIME</span>白天的我</h2>
+    </div>
+    <canvas class="ecg" aria-label="一条假装的心跳线"></canvas>
+    <div class="slot sig" data-model="sigma" data-face="-0.3"></div>
+    <div class="text foot">
       <p>白天在读研，研究心跳、出汗、脑电这些身体信号，到底能不能读出一个人的情绪。</p>
       <a class="btn" href="research/">看研究</a>
+      <p class="small"><span id="bpm">72</span> 次每分钟。<span class="mouse">鼠标放上去</span><span class="finger">点一下</span>，它会紧张。</p>
     </div>
-  </section>
+  </div></section>
 
-  <section class="hall" id="soon">
-    <span class="ghost" aria-hidden="true">05</span>
-    <div class="art plinths">
-      <div class="plinth"><div class="slot" data-model="naishi"></div><span>暂住</span></div>
-      <div class="plinth"><div class="slot" data-model="naidan"></div><span>暂住</span></div>
-      <div class="plinth empty"><div class="slot"></div><span>空位</span></div>
-    </div>
-    <div class="text">
+  <section class="hall" id="brawl"><div class="pin">
+    <div class="text head">
       <p class="no">No.5</p>
-      <h2><span class="en">VACANT</span>空展位</h2>
-      <p>下一个玩具还没想好。奶屎和奶蛋先替我占着位置。</p>
+      <h2><span class="en">BRAWL</span>奶家人大乱斗</h2>
     </div>
-  </section>
+    <div class="text foot">
+      <p>按住走，点一下冲，把别人撞下台。</p>
+      <a class="btn" href="brawl/">上台打一场</a>
+    </div>
+    <div class="arena">
+      <div class="slot f1" data-model="naidou" data-fight="0" data-label="none"></div>
+      <div class="slot f2" data-model="naifen" data-fight="1" data-label="none"></div>
+      <div class="slot f3" data-model="naishi" data-fight="2" data-label="none"></div>
+      <div class="slot f4" data-model="naidan" data-fight="3" data-label="none"></div>
+    </div>
+  </div></section>
 </main>
 
 <footer>
@@ -115,6 +110,6 @@
 
 <div class="bubble" role="status" aria-live="polite" hidden></div>
 <script src="lib/species.js?v=1"></script>
-<script type="module" src="home.js?v=4"></script>
+<script type="module" src="home.js?v=5"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-import { THREE, loadCharacter } from '../lib/engrave.js';
+import { THREE, loadCharacter } from '../lib/engrave.js?v=2';
 
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

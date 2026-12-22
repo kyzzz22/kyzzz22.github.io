@@ -5,7 +5,12 @@
   const QS = new URLSearchParams(location.search), EMBED = QS.has('embed');
   if (EMBED) document.documentElement.classList.add('embed');
   let forced = QS.has('t') ? +QS.get('t') : null;
-  addEventListener('message', (e) => { if (e.data && 'hour' in e.data) { forced = e.data.hour; renderAll(); } });
+  let led = false;
+  addEventListener('message', (e) => {
+    if (!e.data || typeof e.data !== 'object') return;
+    if ('hour' in e.data) { forced = e.data.hour; renderAll(); }
+    if (EMBED && 'turn' in e.data) { led = true; if (Math.abs(e.data.turn - angle) > 20) shake(1.6); angle = e.data.turn; }
+  });
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const IMG = '../naiwa/img/';
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -100,6 +105,7 @@
     Object.assign($('.hint').style, { top: M.floorY + 14 + 'px', width: stageW + 'px' });
     initBalls();
     renderAll();
+    if (EMBED && parent !== window) parent.postMessage({ chute: { x: cx, y: chute.y + chute.h * 0.6, r: chute.h * 0.42, w: W, h: H } }, location.origin);
   }
 
   /* ---------- 雕版排线：亮度 -> 线宽 ---------- */
@@ -449,7 +455,7 @@
   const SAY3 = ['你把我戳醒了。', '别戳了。', '再戳要收费了。', '……', '你看够了没有。', '转慢一点，晕。', '好痒。', '我背面没有东西。'];
   async function view3d(canvas, it, rec) {
     const me = {}; viewer = me;
-    const E = await import('../lib/engrave.js');
+    const E = await import('../lib/engrave.js?v=2');
     if (viewer !== me) return;
     const { THREE } = E;
     E.applyLight(E.computeLight(hour()));
@@ -565,7 +571,7 @@
   $('.clock').onclick = () => { preview = (preview + 1) % PREVIEW.length; renderAll(); click(400, 0.05); };
   setInterval(() => { if (PREVIEW[preview] == null) renderAll(); }, 60000);
 
-  if (EMBED && !reduce) setInterval(() => { shake(2.5); angle += 30; }, 2600);
+  if (EMBED && !reduce) setInterval(() => { if (led) return; shake(2.5); angle += 30; }, 2600);
   let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(layout, 150); });
   const start = () => { layout(); count(); requestAnimationFrame(frame); };
   if (document.fonts && document.fonts.load) Promise.race([document.fonts.load('300 40px BSD'), new Promise((r) => setTimeout(r, 1200))]).then(start); else start();
